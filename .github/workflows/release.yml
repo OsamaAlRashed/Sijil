@@ -32,10 +32,11 @@ jobs:
 
       - name: Test
         run: |
-          set -o pipefail
+          status=0
           for project in tests/*/*.Tests.csproj; do
-            dotnet test "$project" -c Release 2>&1 | tee -a test.log
+            dotnet test "$project" -c Release 2>&1 | tee -a test.log || status=1
           done
+          exit $status
 
       - name: Report failure
         if: failure()
@@ -44,8 +45,8 @@ jobs:
           log: test.log
           stage: الاختبارات
 
+  # Builds alongside the tests, so build errors and test failures show up in the same run.
   android:
-    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,13 +96,11 @@ jobs:
           if [ -z "$APK" ]; then echo "::error::No signed APK was produced."; exit 1; fi
           cp "$APK" "Sijil-$VERSION.apk"
 
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git log -1 --pretty=%B > notes.md
-          gh release create "v$VERSION" "Sijil-$VERSION.apk" \
-            --title "سِجِل $VERSION" --notes-file notes.md --latest --target "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: Sijil-*.apk
+          retention-days: 7
 
       - name: Report failure
         if: failure()
@@ -113,3 +112,23 @@ jobs:
       - name: Forget the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/sijil.keystore"
+
+  # Publishes only when the tests passed and the APK was built.
+  release:
+    needs: [test, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="1.0.${{ github.run_number }}"
+          git log -1 --pretty=%B > notes.md
+          gh release create "v$VERSION" "Sijil-$VERSION.apk" \
+            --title "سِجِل $VERSION" --notes-file notes.md --latest --target "$GITHUB_SHA"

@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Sijil.Core\Sijil.Core.csproj" />
+    <!-- The shared fakes include prayer fakes. -->
+    <ProjectReference Include="..\..\src\Sijil.Prayer\Sijil.Prayer.csproj" />
   </ItemGroup>
 
 </Project>
