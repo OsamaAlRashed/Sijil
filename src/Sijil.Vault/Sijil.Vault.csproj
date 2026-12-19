@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The encrypted vault for accounts and passwords. Deliberately isolated: nothing else references it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+  </ItemGroup>
+
+</Project>

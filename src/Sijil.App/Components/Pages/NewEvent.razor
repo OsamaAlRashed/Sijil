@@ -1,0 +1,149 @@
+@page "/agenda/new"
+@inject IAgendaService Agenda
+@inject IPrayerTimesProvider PrayerTimes
+@inject IAppNotifications Notifications
+@inject IDateTimeProvider Clock
+@inject NavigationManager Navigation
+
+<header class="page-header">
+    <a href="agenda" class="link-btn">إلغاء</a>
+    <h1>موعد جديد</h1>
+    <button class="link-btn" style="font-weight: 600" disabled="@_busy" @onclick="SaveAsync">حفظ</button>
+</header>
+
+<div class="sheet">
+    <label for="title" class="sr-only">العنوان</label>
+    <input id="title" class="input big" placeholder="موعد مع أحمد" @bind="_title" />
+
+    <div class="row">
+        <button class="filter grow" aria-pressed="@(_date == Clock.Today ? "true" : "false")" @onclick="() => SetDate(Clock.Today)">اليوم</button>
+        <button class="filter grow" aria-pressed="@(_date == Clock.Today.AddDays(1) ? "true" : "false")" @onclick="() => SetDate(Clock.Today.AddDays(1))">بكرا</button>
+        <input type="date" class="input grow" style="min-height: 34px; padding: 4px 8px" aria-label="اختار يوم"
+               value="@_date.ToString("yyyy-MM-dd")" @onchange="OnDateChanged" />
+    </div>
+
+    <div class="grid-2">
+        <div class="field"><label for="from">من</label><input id="from" type="time" class="input mono" value="@_from.ToString("HH:mm")" @onchange="e => SetTime(e, isStart: true)" /></div>
+        <div class="field"><label for="to">لـ</label><input id="to" type="time" class="input mono" value="@_to.ToString("HH:mm")" @onchange="e => SetTime(e, isStart: false)" /></div>
+    </div>
+
+    @foreach (var conflict in _conflicts)
+    {
+        <div class="card warn tight">
+            <strong>@conflict.Prayer.ToArabic() @conflict.Adhan.ToString("HH:mm") بنص الموعد</strong>
+            <div class="row">
+                <button class="btn grow" @onclick="() => _conflicts = []">خلّيه وذكّرني</button>
+                <button class="btn amber grow" @onclick="() => ShiftTo(conflict.SuggestedStart)">أجّلو لـ @conflict.SuggestedStart.ToString("HH:mm")</button>
+            </div>
+        </div>
+    }
+
+    <div class="field"><label for="place">المكان</label><input id="place" class="input" @bind="_place" /></div>
+
+    <div class="field">
+        <label for="remind">ذكّرني</label>
+        <select id="remind" class="input" @bind="_remindMinutes">
+            <option value="0">لا</option>
+            <option value="15">قبل ربع ساعة</option>
+            <option value="30">قبل نص ساعة</option>
+            <option value="60">قبل ساعة</option>
+            <option value="1440">قبل يوم</option>
+        </select>
+    </div>
+
+    <div class="field"><label for="memo">ملاحظة</label><textarea id="memo" class="input" rows="2" placeholder="شو بدك تحكي معو؟" @bind="_note"></textarea></div>
+
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "date")] public string? DateParameter { get; set; }
+
+    private string _title = "";
+    private string? _place;
+    private string? _note;
+    private int _remindMinutes = 30;
+    private DateOnly _date;
+    private TimeOnly _from = new(17, 0);
+    private TimeOnly _to = new(18, 0);
+    private IReadOnlyList<PrayerConflict> _conflicts = [];
+    private string? _error;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        _date = DateOnly.TryParse(DateParameter, CultureInfo.InvariantCulture, out var d) ? d : Clock.Today;
+        Check();
+    }
+
+    private void SetDate(DateOnly date)
+    {
+        _date = date;
+        Check();
+    }
+
+    private void OnDateChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var date))
+            SetDate(date);
+    }
+
+    private void SetTime(ChangeEventArgs e, bool isStart)
+    {
+        if (!TimeOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var time))
+            return;
+
+        if (isStart)
+        {
+            var length = _to - _from;
+            _from = time;
+            _to = time.Add(length > TimeSpan.Zero ? length : TimeSpan.FromHours(1));
+        }
+        else
+        {
+            _to = time;
+        }
+
+        Check();
+    }
+
+    private void ShiftTo(DateTimeOffset start)
+    {
+        var length = _to - _from;
+        _from = TimeOnly.FromTimeSpan(start.TimeOfDay);
+        _to = _from.Add(length);
+        Check();
+    }
+
+    private DateTimeOffset At(TimeOnly time)
+    {
+        var local = _date.ToDateTime(time);
+        return new DateTimeOffset(local, Clock.TimeZone.GetUtcOffset(local));
+    }
+
+    private void Check()
+    {
+        var times = PrayerTimes.GetTimes(_date);
+        _conflicts = times.IsSucceeded ? PrayerConflictDetector.Find(At(_from), At(_to), times.Value) : [];
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        var remind = _remindMinutes > 0 ? TimeSpan.FromMinutes(_remindMinutes) : (TimeSpan?)null;
+        var result = await Agenda.ScheduleAsync(new AppointmentRequest(_title, At(_from), At(_to), _place, _note, remind));
+        _busy = false;
+
+        if (result.IsFailed)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        await Notifications.ScheduleAppointmentAsync(result.Value.Appointment);
+        Navigation.NavigateTo($"agenda?date={_date:yyyy-MM-dd}");
+    }
+}

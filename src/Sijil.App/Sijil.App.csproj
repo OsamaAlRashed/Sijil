@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <!-- Android builds anywhere (the release workflow builds it on Linux). Apple targets need a Mac. -->
+    <TargetFrameworks>net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Sijil.App</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+
+    <!-- The MAUI template and platform code raise warnings we don't own. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+
+    <ApplicationTitle>سِجِل</ApplicationTitle>
+    <ApplicationId>com.osamaalrashed.sijil</ApplicationId>
+    <!-- Local builds. The release workflow sets both from the run number: 1.0.{n} and n. -->
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <WindowsPackageType>None</WindowsPackageType>
+
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android'">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0E1316" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0E1316" BaseSize="128,128" />
+    <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+  </ItemGroup>
+
+  <!-- Scheduled notifications on phones. Windows and Mac don't get prayer reminders: the phone does that. -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-android')) Or $(TargetFramework.Contains('-ios'))">
+    <PackageReference Include="Plugin.LocalNotification" Version="13.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Storage.Sqlite\Sijil.Storage.Sqlite.csproj" />
+    <ProjectReference Include="..\Sijil.Prayer\Sijil.Prayer.csproj" />
+    <ProjectReference Include="..\Sijil.Quran\Sijil.Quran.csproj" />
+    <ProjectReference Include="..\Sijil.Agenda\Sijil.Agenda.csproj" />
+    <ProjectReference Include="..\Sijil.Notes\Sijil.Notes.csproj" />
+    <ProjectReference Include="..\Sijil.Reports\Sijil.Reports.csproj" />
+    <ProjectReference Include="..\Sijil.Sync\Sijil.Sync.csproj" />
+    <ProjectReference Include="..\Sijil.Commands\Sijil.Commands.csproj" />
+    <ProjectReference Include="..\Sijil.Vault\Sijil.Vault.csproj" />
+  </ItemGroup>
+
+</Project>

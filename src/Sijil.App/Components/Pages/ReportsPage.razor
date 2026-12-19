@@ -1,0 +1,244 @@
+@page "/reports"
+@inject IReportService Reports
+@inject INotesService Notes
+@inject IDateTimeProvider Clock
+@inject IOptionsMonitor<PrayerOptions> PrayerOptions
+
+<header class="page-header">
+    <div>
+        <p class="sub">@ArabicDate.Format(Clock.Today) · @Clock.Now.ToString("HH:mm")</p>
+        <h1>التقارير</h1>
+    </div>
+    <a href="" class="link-btn">رجوع لليوم</a>
+</header>
+
+<div class="segmented">
+    <button aria-pressed="@(_tab == Tab.Day ? "true" : "false")" @onclick="() => SwitchAsync(Tab.Day)">يوم</button>
+    <button aria-pressed="@(_tab == Tab.Week ? "true" : "false")" @onclick="() => SwitchAsync(Tab.Week)">أسبوع</button>
+    <button aria-pressed="@(_tab == Tab.Month ? "true" : "false")" @onclick="() => SwitchAsync(Tab.Month)">شهر</button>
+</div>
+
+@if (_error is not null)
+{
+    <p class="card warn">@_error</p>
+}
+
+@if (_tab == Tab.Day && _today is { } day)
+{
+    <div class="card row" style="flex-direction: row; gap: 16px">
+        <div class="ring" style="--p: @day.Score"><span>@day.Score</span></div>
+        <div class="col grow" style="gap: 4px">
+            <strong>@Verdict(day.Score)</strong>
+            <span class="small text-2" style="line-height: 1.6">@Summary(day)</span>
+        </div>
+    </div>
+
+    <section class="col">
+        <h2>الصلاة</h2>
+        <div class="grid-3" style="grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px">
+            @foreach (var p in day.Prayers.Prayers)
+            {
+                var late = p.IsLate(PrayerOptions.CurrentValue.LateAfter);
+                <div class="tile" style="align-items: center; padding: 10px 4px; @(late ? "border-color: var(--amber-line)" : "")">
+                    <span class="small">@p.Prayer.ToArabic()</span>
+                    <span class="mono small" dir="ltr" style="color: @(!p.IsPrayed ? "var(--muted)" : late ? "var(--amber)" : "var(--teal)")">@(p.Delay is { } d ? $"+{(int)d.TotalMinutes}" : "—")</span>
+                </div>
+            }
+        </div>
+        <span class="small muted">الرقم = دقائق بعد الأذان · الأصفر = أكتر من @((int)PrayerOptions.CurrentValue.LateAfter.TotalMinutes) د</span>
+    </section>
+
+    <div class="grid-2">
+        <div class="tile"><span class="small muted">الورد</span><span class="value" style="color: var(--purple)">@day.Wird.PagesReadToday/@day.Wird.Plan.PagesPerDay</span></div>
+        <div class="tile"><span class="small muted">المهام</span><span class="value" style="color: var(--blue)">@day.TasksDone/@day.TasksTotal</span></div>
+        <div class="tile"><span class="small muted">المواعيد</span><span class="value">@day.Appointments.Count</span></div>
+        <div class="tile"><span class="small muted">ملاحظات جديدة</span><span class="value">@day.NotesCaptured</span></div>
+    </div>
+
+    <form class="col" @onsubmit="SaveReflectionAsync">
+        <label for="reflection" class="section-title" style="font-size: 15px">سؤال المسا</label>
+        <textarea id="reflection" class="input" rows="3" placeholder="شو أحلى شي صار اليوم؟ وشو بدك تحسّن بكرا؟" @bind="_reflection"></textarea>
+        <button type="submit" class="btn" disabled="@string.IsNullOrWhiteSpace(_reflection)">احفظها بالملاحظات</button>
+        @if (_saved) { <span class="small" style="color: var(--teal)">انحفظت ✓</span> }
+    </form>
+}
+
+@if (_tab == Tab.Week && _week.Count == 7)
+{
+    var avg = (int)Math.Round(_week.Average(r => r.Score));
+    var best = _week.MaxBy(r => r.Score)!;
+    <div class="card">
+        <div class="row between baseline">
+            <strong>@_week[0].Date.Day – @_week[6].Date.Day @ArabicDate.MonthName(_week[6].Date.Month)</strong>
+            <span class="mono" style="font-size: 22px; color: var(--teal)">@avg</span>
+        </div>
+        <span class="small text-2">أحلى يوم: @ArabicDate.DayName(best.Date.DayOfWeek).@WeekLateNote()</span>
+    </div>
+
+    <section class="col">
+        <h2>الصلاة خلال الأسبوع</h2>
+        <div class="card tight">
+            <div class="matrix small muted center">
+                <span></span>
+                @foreach (var r in _week) { <span>@ArabicDate.DayName(r.Date.DayOfWeek).Replace("ال", "")</span> }
+            </div>
+            @foreach (var prayer in Enum.GetValues<PrayerName>())
+            {
+                <div class="matrix">
+                    <span class="small">@prayer.ToArabic()</span>
+                    @foreach (var r in _week)
+                    {
+                        var s = r.Prayers[prayer];
+                        <div class="cell @(!s.IsPrayed ? "" : s.IsLate(PrayerOptions.CurrentValue.LateAfter) ? "late" : "ok")"></div>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="col">
+        <div class="row between baseline"><h2>الورد</h2><span class="mono small" style="color: var(--purple)">@_week.Sum(r => r.Wird.PagesReadToday) / @_week.Sum(r => r.Wird.Plan.PagesPerDay) ص</span></div>
+        <div class="card tight bars">
+            @foreach (var r in _week)
+            {
+                var pct = Math.Min(100, r.Wird.PagesReadToday * 100 / Math.Max(1, r.Wird.Plan.PagesPerDay));
+                <div><div class="b" style="height: @(Math.Max(4, pct * 0.8))%; @(pct < 100 ? "background: var(--amber)" : "")"></div><span class="mono small muted">@r.Wird.PagesReadToday</span></div>
+            }
+        </div>
+    </section>
+
+    <div class="grid-3">
+        <div class="tile"><span class="small muted">مواعيد</span><span class="value" style="font-size: 18px; color: var(--blue)">@_week.Sum(r => r.Appointments.Count)</span></div>
+        <div class="tile"><span class="small muted">مهام خلصت</span><span class="value" style="font-size: 18px">@_week.Sum(r => r.TasksDone)</span></div>
+        <div class="tile"><span class="small muted">ملاحظات</span><span class="value" style="font-size: 18px; color: var(--amber)">@_week.Sum(r => r.NotesCaptured)</span></div>
+    </div>
+
+    <a class="card tight soft-teal row between" style="flex-direction: row; color: inherit" href="notes/new">اكتب مراجعة الأسبوع<span class="small" style="color: var(--teal)">ملاحظة جديدة</span></a>
+}
+
+@if (_tab == Tab.Month && _month.Count > 0)
+{
+    var prayed = _month.Sum(r => r.Prayers.PrayedCount);
+    var onTime = _month.Sum(r => r.PrayersOnTime);
+    var delays = _month.SelectMany(r => r.Prayers.Prayers).Where(p => p.Delay is not null).Select(p => p.Delay!.Value.TotalMinutes).ToList();
+    <div class="grid-3">
+        <div class="tile"><span class="small muted">بوقتها</span><span class="value" style="font-size: 18px; color: var(--teal)">@(prayed == 0 ? 0 : onTime * 100 / prayed)%</span></div>
+        <div class="tile"><span class="small muted">متوسط التأخير</span><span class="value" style="font-size: 18px">@(delays.Count == 0 ? 0 : (int)delays.Average()) د</span></div>
+        <div class="tile"><span class="small muted">أطول سلسلة</span><span class="value" style="font-size: 18px; color: var(--amber)">@LongestStreak() يوم</span></div>
+    </div>
+
+    <section class="col">
+        <div class="row between baseline"><h2>@ArabicDate.MonthName(Clock.Today.Month)</h2><span class="small muted">علامة كل يوم</span></div>
+        <div class="card tight">
+            <div class="calendar small muted center">
+                @foreach (var d in new[] { DayOfWeek.Saturday, DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday })
+                {
+                    <span>@ArabicDate.DayName(d).Replace("ال", "")</span>
+                }
+            </div>
+            <div class="calendar">
+                @for (var i = 0; i < Lead(); i++) { <span></span> }
+                @for (var d = 1; d <= DateTime.DaysInMonth(Clock.Today.Year, Clock.Today.Month); d++)
+                {
+                    var report = _month.FirstOrDefault(r => r.Date.Day == d);
+                    var css = report is null ? "future" : report.Score >= 80 ? "high" : report.Score >= 60 ? "mid" : "low";
+                    <span class="c @css @(d == Clock.Today.Day ? "today" : "")" title="@(report?.Score)">@d</span>
+                }
+            </div>
+        </div>
+    </section>
+
+    <div class="card tight">
+        <div class="row between small"><span>الختمة</span><span class="mono muted">ص @_month[^1].Wird.NextPage / 604</span></div>
+        <div class="bar quran"><span style="width: @_month[^1].Wird.Percent%"></span></div>
+        <span class="small muted">قرأت @_month.Sum(r => r.Wird.PagesReadToday) صفحة هالشهر · @_month.Count(r => !r.Wird.IsTodayDone) أيام فاتوك</span>
+    </div>
+}
+
+@code {
+    private enum Tab { Day, Week, Month }
+
+    private Tab _tab = Tab.Day;
+    private DailyReport? _today;
+    private IReadOnlyList<DailyReport> _week = [];
+    private IReadOnlyList<DailyReport> _month = [];
+    private string _reflection = "";
+    private bool _saved;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => SwitchAsync(Tab.Day);
+
+    private async Task SwitchAsync(Tab tab)
+    {
+        _tab = tab;
+        var today = Clock.Today;
+
+        switch (tab)
+        {
+            case Tab.Day:
+                var day = await Reports.GetDayAsync(today);
+                _today = day.IsSucceeded ? day.Value : null;
+                _error = day.IsFailed ? day.Message : null;
+                break;
+
+            case Tab.Week when _week.Count == 0:
+                var week = await Reports.GetRangeAsync(today.AddDays(-6), today);
+                _week = week.IsSucceeded ? week.Value : [];
+                break;
+
+            case Tab.Month when _month.Count == 0:
+                var month = await Reports.GetRangeAsync(new DateOnly(today.Year, today.Month, 1), today);
+                _month = month.IsSucceeded ? month.Value : [];
+                break;
+        }
+    }
+
+    private async Task SaveReflectionAsync()
+    {
+        await Notes.CaptureAsync($"سؤال المسا · {ArabicDate.Format(Clock.Today)}", _reflection, ["مراجعة"]);
+        _reflection = "";
+        _saved = true;
+    }
+
+    private static string Verdict(int score) => score switch
+    {
+        >= 85 => "يوم ممتاز",
+        >= 65 => "يوم منيح",
+        >= 40 => "يوم وسط",
+        _ => "بكرا أحسن إن شاء الله",
+    };
+
+    private string Summary(DailyReport day)
+    {
+        var late = day.Prayers.Prayers.Where(p => p.IsLate(PrayerOptions.CurrentValue.LateAfter)).Select(p => p.Prayer.ToArabic()).ToList();
+        var prayers = day.Prayers.PrayedCount switch
+        {
+            5 when late.Count == 0 => "كل الصلوات بوقتها",
+            5 => $"كل الصلوات تأشّرت، و{string.Join(" و", late)} تأخرت شوي",
+            var n => $"{n} من 5 صلوات لحد هلأ",
+        };
+        var wird = day.Wird.IsTodayDone ? "والورد خلص كامل" : $"والورد {day.Wird.PagesReadToday} من {day.Wird.Plan.PagesPerDay}";
+        return $"{prayers}، {wird}.";
+    }
+
+    private string WeekLateNote()
+    {
+        var late = _week.SelectMany(r => r.Prayers.Prayers).Where(p => p.IsLate(PrayerOptions.CurrentValue.LateAfter))
+            .GroupBy(p => p.Prayer).OrderByDescending(g => g.Count()).FirstOrDefault();
+        return late is null ? "" : $" أكتر صلاة بتتأخر: {late.Key.ToArabic()}، {late.Count()} مرات.";
+    }
+
+    private int LongestStreak()
+    {
+        int best = 0, run = 0;
+        foreach (var r in _month)
+        {
+            run = r.AllPrayed ? run + 1 : 0;
+            best = Math.Max(best, run);
+        }
+        return best;
+    }
+
+    // Saturday-first calendar.
+    private int Lead() => ((int)new DateOnly(Clock.Today.Year, Clock.Today.Month, 1).DayOfWeek + 1) % 7;
+}

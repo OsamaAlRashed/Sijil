@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Daily wird, khatma plan and tafsir.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+  </ItemGroup>
+
+</Project>

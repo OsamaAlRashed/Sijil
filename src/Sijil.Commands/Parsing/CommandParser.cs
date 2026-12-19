@@ -1,0 +1,503 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Sijil.Agenda.Services;
+using Sijil.Commands.Models;
+using Sijil.Prayer.Enums;
+using Sijil.Prayer.Models;
+
+namespace Sijil.Commands.Parsing;
+
+/// <summary>
+/// Understands short commands written the way people talk (Levantine and Gulf Arabic, or fusha):
+/// <list type="bullet">
+/// <item><c>موعد بكرا 5 مع أحمد بالمول</c></item>
+/// <item><c>اجتماع الخميس الجاي الساعة 10 ونص</c></item>
+/// <item><c>مهمة اشتري خبز قبل المغرب</c></item>
+/// <item><c>ملاحظة: فكرة فيديو #لعبة_لاب</c></item>
+/// <item><c>ورد لصفحة 52</c></item>
+/// </list>
+/// Pure: the caller supplies "now" and the day's prayer times, so it's fully testable.
+/// </summary>
+public static partial class CommandParser
+{
+    public static readonly TimeSpan DefaultDuration = TimeSpan.FromHours(1);
+
+    private static readonly Dictionary<string, CommandKind> KindWords = new()
+    {
+        ["موعد"] = CommandKind.Appointment,
+        ["اجتماع"] = CommandKind.Appointment,
+        ["لقاء"] = CommandKind.Appointment,
+        ["زيارة"] = CommandKind.Appointment,
+        ["مهمة"] = CommandKind.Task,
+        ["مهمه"] = CommandKind.Task,
+        ["لازم"] = CommandKind.Task,
+        ["ملاحظة"] = CommandKind.Note,
+        ["ملاحظه"] = CommandKind.Note,
+        ["فكرة"] = CommandKind.Note,
+        ["فكره"] = CommandKind.Note,
+        ["ورد"] = CommandKind.Wird,
+        ["قرأت"] = CommandKind.Wird,
+        ["قريت"] = CommandKind.Wird,
+    };
+
+    /// <summary>Words kept in the title because they say what the appointment is.</summary>
+    private static readonly HashSet<string> MeaningfulKindWords = ["اجتماع", "لقاء", "زيارة", "فكرة", "فكره"];
+
+    private static readonly Dictionary<string, DayOfWeek> Weekdays = new()
+    {
+        ["سبت"] = DayOfWeek.Saturday,
+        ["احد"] = DayOfWeek.Sunday,
+        ["أحد"] = DayOfWeek.Sunday,
+        ["اثنين"] = DayOfWeek.Monday,
+        ["إثنين"] = DayOfWeek.Monday,
+        ["الاثنين"] = DayOfWeek.Monday,
+        ["تنين"] = DayOfWeek.Monday,
+        ["اتنين"] = DayOfWeek.Monday,
+        ["ثلاثاء"] = DayOfWeek.Tuesday,
+        ["ثلاثا"] = DayOfWeek.Tuesday,
+        ["تلاتا"] = DayOfWeek.Tuesday,
+        ["تلات"] = DayOfWeek.Tuesday,
+        ["اربعاء"] = DayOfWeek.Wednesday,
+        ["أربعاء"] = DayOfWeek.Wednesday,
+        ["اربعا"] = DayOfWeek.Wednesday,
+        ["أربعا"] = DayOfWeek.Wednesday,
+        ["خميس"] = DayOfWeek.Thursday,
+        ["جمعة"] = DayOfWeek.Friday,
+        ["جمعه"] = DayOfWeek.Friday,
+    };
+
+    private static readonly Dictionary<string, PrayerName> PrayerWords = new()
+    {
+        ["الفجر"] = PrayerName.Fajr,
+        ["الظهر"] = PrayerName.Dhuhr,
+        ["الضهر"] = PrayerName.Dhuhr,
+        ["العصر"] = PrayerName.Asr,
+        ["المغرب"] = PrayerName.Maghrib,
+        ["العشاء"] = PrayerName.Isha,
+        ["العشا"] = PrayerName.Isha,
+    };
+
+    private static readonly HashSet<string> Tomorrow = ["بكرا", "بكرة", "بكره", "بكرى", "غدا", "غداً", "غدًا", "باكر"];
+    private static readonly HashSet<string> Today = ["اليوم", "هلأ", "هلق", "الحين"];
+    private static readonly HashSet<string> NextWeek = ["الجاي", "الجاية", "الجاييه", "القادم", "القادمة", "الياي"];
+    private static readonly HashSet<string> TimePrefixes = ["الساعة", "الساعه", "ساعة", "ساعه", "ع", "على", "عالساعة", "عالساعه"];
+    private static readonly HashSet<string> Morning = ["الصبح", "صباحا", "صباحاً", "الصباح", "صبحا"];
+    private static readonly HashSet<string> Evening = ["المسا", "مساء", "مساءً", "مساءا", "بالليل", "الليل", "ليلا", "ليلاً", "العصر", "عصرا", "عصراً", "المغرب"];
+    private static readonly HashSet<string> Noon = ["الظهر", "الضهر", "ظهرا", "ظهراً"];
+
+    public static ParsedCommand Parse(string input, DateTimeOffset now, Func<DateOnly, PrayerDay?> prayerTimes)
+    {
+        var text = Normalize(input);
+        var tokens = Tokenize(text);
+
+        if (tokens.Count == 0)
+            return new ParsedCommand { Kind = CommandKind.Note, Title = string.Empty, Problem = "اكتب شي." };
+
+        var kind = KindWords.TryGetValue(tokens[0], out var k) ? k : (CommandKind?)null;
+        var kindWord = kind is null ? null : tokens[0];
+        var rest = kind is null ? tokens : tokens.Skip(1).ToList();
+
+        return (kind ?? CommandKind.Note) switch
+        {
+            CommandKind.Appointment => ParseTimed(CommandKind.Appointment, kindWord, rest, now, prayerTimes),
+            CommandKind.Task => ParseTimed(CommandKind.Task, kindWord, rest, now, prayerTimes),
+            CommandKind.Wird => ParseWird(rest),
+            _ => ParseNote(kindWord, rest),
+        };
+    }
+
+    #region Kinds
+
+    private static ParsedCommand ParseTimed(
+        CommandKind kind,
+        string? kindWord,
+        List<string> tokens,
+        DateTimeOffset now,
+        Func<DateOnly, PrayerDay?> prayerTimes)
+    {
+        var today = DateOnly.FromDateTime(now.DateTime);
+        var used = new bool[tokens.Count];
+        DateOnly? date = null;
+        TimeOnly? time = null;
+        (PrayerName Prayer, bool After)? anchor = null;
+        TimeSpan? duration = null;
+        string? with = null, place = null;
+        var tags = new List<string>();
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (used[i])
+                continue;
+
+            var token = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : null;
+
+            // Dates
+            if (Today.Contains(token))
+            {
+                date = today;
+                used[i] = true;
+            }
+            else if (Tomorrow.Contains(token))
+            {
+                date = today.AddDays(1);
+                used[i] = true;
+            }
+            else if (token == "بعد" && next is not null && (Tomorrow.Contains(next) || next is "غد" or "الغد"))
+            {
+                date = today.AddDays(2);
+                used[i] = used[i + 1] = true;
+            }
+            else if (TryWeekday(token, out var weekday))
+            {
+                var ahead = ((int)weekday - (int)today.DayOfWeek + 7) % 7;
+                if (next is not null && NextWeek.Contains(next))
+                {
+                    ahead = ahead == 0 ? 7 : ahead;
+                    used[i + 1] = true;
+                }
+
+                date = today.AddDays(ahead);
+                used[i] = true;
+
+                if (i > 0 && tokens[i - 1] is "يوم" && !used[i - 1])
+                    used[i - 1] = true;
+            }
+            // Relative to a prayer: "بعد العصر", "قبل المغرب"
+            else if (token is "بعد" or "قبل" && next is not null && PrayerWords.TryGetValue(next, out var prayer))
+            {
+                anchor = (prayer, token == "بعد");
+                used[i] = used[i + 1] = true;
+            }
+            // Duration: "لمدة ساعتين", "لمدة 30 دقيقة"
+            else if (token is "لمدة" or "مدة" or "مدته" && next is not null && TryDuration(tokens, i + 1, used, out var d))
+            {
+                duration = d;
+                used[i] = true;
+            }
+            // Time: "5", "5:30", "الساعة 5 ونص", "10 الصبح"
+            else if (TryHour(token, out var hour, out var minute))
+            {
+                used[i] = true;
+                if (i > 0 && TimePrefixes.Contains(tokens[i - 1]) && !used[i - 1])
+                    used[i - 1] = true;
+
+                var j = i + 1;
+                if (j < tokens.Count && tokens[j] is "ونص" or "ونصف")
+                {
+                    minute = 30;
+                    used[j++] = true;
+                }
+                else if (j < tokens.Count && tokens[j] is "وربع")
+                {
+                    minute = 15;
+                    used[j++] = true;
+                }
+                else if (j + 1 < tokens.Count && tokens[j] is "الا" or "إلا" && tokens[j + 1] is "ربع")
+                {
+                    hour = (hour + 11) % 12 == 0 ? 12 : (hour + 11) % 12;
+                    minute = 45;
+                    used[j] = used[j + 1] = true;
+                    j += 2;
+                }
+
+                string? period = null;
+                if (j < tokens.Count && (Morning.Contains(tokens[j]) || Evening.Contains(tokens[j]) || Noon.Contains(tokens[j])))
+                {
+                    period = tokens[j];
+                    used[j] = true;
+                }
+
+                time = ResolveHour(hour, minute, period);
+            }
+            // Who and where only make sense for appointments; in a task they're part of the title.
+            else if (kind == CommandKind.Appointment && token == "مع" && next is not null)
+            {
+                used[i] = true;
+                with = TakePhrase(tokens, i + 1, used);
+            }
+            else if (kind == CommandKind.Appointment && token.StartsWith("بال", StringComparison.Ordinal) && token.Length > 3)
+            {
+                used[i] = true;
+                var restOfPlace = TakePhrase(tokens, i + 1, used);
+                place = "ال" + token[3..] + (restOfPlace is null ? "" : " " + restOfPlace);
+            }
+            else if (kind == CommandKind.Appointment && token is "في" or "فى" or "عند" && next is not null && !PrayerWords.ContainsKey(next))
+            {
+                used[i] = true;
+                var phrase = TakePhrase(tokens, i + 1, used);
+                place = token == "عند" ? $"عند {phrase}" : phrase;
+            }
+            else if (token.StartsWith('#') && token.Length > 1)
+            {
+                tags.Add(token[1..]);
+                used[i] = true;
+            }
+        }
+
+        var remaining = string.Join(' ', tokens.Where((_, index) => !used[index]));
+        var title = BuildTitle(kind, kindWord, remaining, with);
+
+        var resolvedDate = date;
+        DateTimeOffset? at = null;
+
+        if (anchor is { } a)
+        {
+            var day = resolvedDate ?? today;
+            var times = prayerTimes(day);
+
+            if (times is not null)
+            {
+                var adhan = times.StartOf(a.Prayer);
+                at = a.After
+                    ? PrayerConflictDetector.RoundUp(adhan + PrayerConflictDetector.TimeToPray, PrayerConflictDetector.RoundingStep)
+                    : kind == CommandKind.Task ? adhan : adhan - DefaultDuration;
+                resolvedDate = day;
+            }
+        }
+        else if (time is { } t)
+        {
+            var day = resolvedDate ?? today;
+            var candidate = At(day, t, now.Offset);
+
+            // "5" with no day means the next 5 o'clock.
+            if (resolvedDate is null && candidate <= now)
+                candidate = candidate.AddDays(1);
+
+            at = candidate;
+            resolvedDate = DateOnly.FromDateTime(candidate.DateTime);
+        }
+
+        if (kind == CommandKind.Task)
+        {
+            return new ParsedCommand
+            {
+                Kind = kind,
+                Title = title,
+                Tags = tags,
+                Date = resolvedDate ?? today,
+                Due = at,
+                Problem = string.IsNullOrWhiteSpace(title) ? "شو المهمة؟" : null,
+            };
+        }
+
+        string? problem = at is null ? "ما فهمت الوقت. جرّب: موعد بكرا 5" : null;
+
+        return new ParsedCommand
+        {
+            Kind = kind,
+            Title = title,
+            Tags = tags,
+            Date = resolvedDate,
+            Start = at,
+            End = at + (duration ?? DefaultDuration),
+            Place = place,
+            With = with,
+            Problem = problem,
+        };
+    }
+
+    private static ParsedCommand ParseNote(string? kindWord, List<string> tokens)
+    {
+        var tags = tokens.Where(t => t.StartsWith('#') && t.Length > 1).Select(t => t[1..]).ToList();
+        var words = tokens.Where(t => !(t.StartsWith('#') && t.Length > 1)).ToList();
+
+        if (kindWord is not null && MeaningfulKindWords.Contains(kindWord))
+            words.Insert(0, kindWord);
+
+        var text = string.Join(' ', words).Trim();
+
+        // A long note gets a short title; the full text goes to the body.
+        var title = text.Length <= 60 ? text : text[..60].TrimEnd() + "…";
+        var body = text.Length <= 60 ? null : text;
+
+        return new ParsedCommand
+        {
+            Kind = CommandKind.Note,
+            Title = title,
+            Body = body,
+            Tags = tags,
+            Problem = text.Length == 0 ? "شو بدك تكتب؟" : null,
+        };
+    }
+
+    private static ParsedCommand ParseWird(List<string> tokens)
+    {
+        int? page = null;
+
+        foreach (var token in tokens)
+        {
+            var digits = token.TrimStart('ل').TrimStart('ص');
+            if (int.TryParse(digits, out var p) && p is >= 1 and <= 604)
+                page = p;
+        }
+
+        return new ParsedCommand
+        {
+            Kind = CommandKind.Wird,
+            Title = page is null ? "ورد اليوم" : $"الورد لحد صفحة {page}",
+            ToPage = page,
+        };
+    }
+
+    #endregion
+
+    #region Helpers
+
+    /// <summary>Arabic-Indic digits to ASCII, no tatweel, single spaces, and a separated "ملاحظة:".</summary>
+    internal static string Normalize(string input)
+    {
+        var builder = new StringBuilder(input.Length);
+
+        foreach (var c in input.Trim().TrimStart('/'))
+        {
+            builder.Append(c switch
+            {
+                >= '٠' and <= '٩' => (char)('0' + (c - '٠')),
+                >= '۰' and <= '۹' => (char)('0' + (c - '۰')),
+                'ـ' => '\0',
+                '،' or ':' when builder.Length > 0 && char.IsLetter(builder[^1]) => ' ',
+                _ => c,
+            });
+        }
+
+        return Whitespace().Replace(builder.ToString().Replace("\0", ""), " ").Trim();
+    }
+
+    private static List<string> Tokenize(string text)
+        => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+    private static bool TryWeekday(string token, out DayOfWeek day)
+    {
+        var bare = token.StartsWith("ال", StringComparison.Ordinal) && token.Length > 3 ? token[2..] : token;
+        return Weekdays.TryGetValue(bare, out day) || Weekdays.TryGetValue(token, out day);
+    }
+
+    private static bool TryHour(string token, out int hour, out int minute)
+    {
+        hour = minute = 0;
+        var match = HourPattern().Match(token);
+
+        if (!match.Success)
+            return false;
+
+        hour = int.Parse(match.Groups["h"].Value);
+        minute = match.Groups["m"].Success ? int.Parse(match.Groups["m"].Value) : 0;
+
+        return hour is >= 0 and <= 23 && minute is >= 0 and <= 59;
+    }
+
+    /// <summary>
+    /// "5" alone means 5 in the afternoon (people rarely book at 5 am); 7–11 mean the morning.
+    /// A period word ("الصبح", "المسا", "الظهر") always wins.
+    /// </summary>
+    internal static TimeOnly ResolveHour(int hour, int minute, string? period)
+    {
+        if (hour >= 13)
+            return new TimeOnly(hour, minute);
+
+        if (period is not null && Morning.Contains(period))
+            return new TimeOnly(hour == 12 ? 0 : hour, minute);
+
+        if (period is not null && Noon.Contains(period))
+            return new TimeOnly(hour <= 5 ? hour + 12 : hour, minute);
+
+        if (period is not null && Evening.Contains(period))
+            return new TimeOnly(hour == 12 ? 0 : hour + 12, minute);
+
+        return hour switch
+        {
+            >= 1 and <= 6 => new TimeOnly(hour + 12, minute),
+            _ => new TimeOnly(hour, minute),
+        };
+    }
+
+    private static bool TryDuration(List<string> tokens, int start, bool[] used, out TimeSpan duration)
+    {
+        duration = default;
+        var first = tokens[start];
+
+        if (first is "ساعة" or "ساعه")
+        {
+            duration = TimeSpan.FromHours(1);
+            used[start] = true;
+        }
+        else if (first is "ساعتين")
+        {
+            duration = TimeSpan.FromHours(2);
+            used[start] = true;
+        }
+        else if (first is "نص" && start + 1 < tokens.Count && tokens[start + 1] is "ساعة" or "ساعه")
+        {
+            duration = TimeSpan.FromMinutes(30);
+            used[start] = used[start + 1] = true;
+        }
+        else if (int.TryParse(first, out var n) && start + 1 < tokens.Count)
+        {
+            var unit = tokens[start + 1];
+            if (unit.StartsWith("ساع", StringComparison.Ordinal))
+                duration = TimeSpan.FromHours(n);
+            else if (unit.StartsWith("دق", StringComparison.Ordinal))
+                duration = TimeSpan.FromMinutes(n);
+            else
+                return false;
+
+            used[start] = used[start + 1] = true;
+        }
+        else
+        {
+            return false;
+        }
+
+        return duration > TimeSpan.Zero;
+    }
+
+    /// <summary>Takes words until one that starts another part of the command.</summary>
+    private static string? TakePhrase(List<string> tokens, int start, bool[] used)
+    {
+        var words = new List<string>();
+
+        for (var i = start; i < tokens.Count; i++)
+        {
+            var t = tokens[i];
+            var isBoundary = Today.Contains(t) || Tomorrow.Contains(t) || TryWeekday(t, out _) || TryHour(t, out _, out _)
+                || TimePrefixes.Contains(t) || t is "مع" or "في" or "فى" or "عند" or "بعد" or "قبل" or "لمدة" or "يوم"
+                || t.StartsWith('#') || (t.StartsWith("بال", StringComparison.Ordinal) && t.Length > 3);
+
+            if (isBoundary || used[i])
+                break;
+
+            words.Add(t);
+            used[i] = true;
+        }
+
+        return words.Count == 0 ? null : string.Join(' ', words);
+    }
+
+    private static string BuildTitle(CommandKind kind, string? kindWord, string remaining, string? with)
+    {
+        var lead = kindWord is not null && MeaningfulKindWords.Contains(kindWord) ? kindWord : null;
+        var core = string.Join(' ', new[] { lead, remaining }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        if (kind == CommandKind.Appointment)
+        {
+            if (core.Length == 0)
+                core = "موعد";
+
+            return with is null ? core : $"{core} مع {with}";
+        }
+
+        return with is null ? core : $"{core} مع {with}".Trim();
+    }
+
+    private static DateTimeOffset At(DateOnly day, TimeOnly time, TimeSpan offset)
+        => new(day.ToDateTime(time), offset);
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"^(?<h>\d{1,2})(?:[:.](?<m>\d{2}))?$")]
+    private static partial Regex HourPattern();
+
+    #endregion
+}

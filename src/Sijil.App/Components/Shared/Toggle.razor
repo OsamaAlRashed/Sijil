@@ -1,0 +1,11 @@
+@* One settings row with a switch. *@
+<div class="settings-row">
+    <span class="grow">@Label</span>
+    <button class="switch" role="switch" aria-checked="@(Value ? "true" : "false")" aria-label="@Label" @onclick="() => Changed.InvokeAsync(!Value)"></button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> Changed { get; set; }
+}

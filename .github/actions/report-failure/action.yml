@@ -1,0 +1,35 @@
+# Opens an issue with the build's errors, so they can be read (and fixed) without opening the Actions logs.
+name: report-failure
+description: Post the errors of a failed run as an issue.
+
+inputs:
+  log:
+    description: The log file to pull errors from.
+    required: true
+  stage:
+    description: Which stage failed, in words.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        {
+          echo "فشل **${{ inputs.stage }}** بالتشغيل رقم ${{ github.run_number }} على \`${GITHUB_SHA::7}\`."
+          echo
+          echo "$RUN_URL"
+          echo
+          echo '```'
+          if [ -f "${{ inputs.log }}" ]; then
+            grep -E "error|Failed|FAIL|Assert" "${{ inputs.log }}" | grep -v "0 Error" | sort -u | head -n 80
+          else
+            echo "No log was written: the step failed before it ran. Open the run above."
+          fi
+          echo '```'
+        } > failure.md
+        gh issue create --title "فشل ${{ inputs.stage }} · #${{ github.run_number }}" --body-file failure.md --label ci-failure \
+          || gh issue create --title "فشل ${{ inputs.stage }} · #${{ github.run_number }}" --body-file failure.md

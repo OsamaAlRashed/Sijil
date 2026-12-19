@@ -1,0 +1,22 @@
+using Sijil.Core.Results;
+using Sijil.Notes.Models;
+using Sijil.Quran.Models;
+
+namespace Sijil.Notes.Abstractions;
+
+/// <summary>
+/// Capturing, editing, tagging and finding notes.
+/// </summary>
+public interface INotesService
+{
+    Task<SijilResult<Note>> CaptureAsync(string title, string body, IEnumerable<string>? tags = null, AyahRef? ayah = null, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<Note>> EditAsync(Guid noteId, string title, string body, IEnumerable<string> tags, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<Note>> PinAsync(Guid noteId, bool isPinned, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<Note>> ArchiveAsync(Guid noteId, CancellationToken cancellationToken = default);
+
+    /// <summary>Active notes, newest first, optionally with one tag.</summary>
+    Task<IReadOnlyList<Note>> GetAsync(string? tag = null, CancellationToken cancellationToken = default);
+}

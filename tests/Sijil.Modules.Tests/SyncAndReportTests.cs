@@ -1,0 +1,151 @@
+using Microsoft.Extensions.DependencyInjection;
+using Sijil.Agenda.Abstractions;
+using Sijil.Notes.Abstractions;
+using Sijil.Prayer.Abstractions;
+using Sijil.Prayer.Enums;
+using Sijil.Quran.Abstractions;
+using Sijil.Reports.Abstractions;
+using Sijil.Sync.Abstractions;
+using Sijil.Sync.DependencyInjection;
+using Sijil.Sync.Options;
+using Sijil.Sync.Services;
+using Sijil.Tests.Shared;
+
+namespace Sijil.Modules.Tests;
+
+public sealed class SyncTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = FakeDateTimeProvider.At(2026, 12, 19, 15, 41);
+
+    private readonly string _driveFolder = Path.Combine(Path.GetTempPath(), $"sijil-drive-{Guid.NewGuid():N}");
+
+    private ServiceProvider Device(string id)
+        => ModuleHost.Create(Now, s => s.AddSijilFolderSync(_driveFolder), id).Services;
+
+    [Fact]
+    public async Task SyncAsync_ShouldCarryAPrayerMark_FromThePhoneToTheLaptop()
+    {
+        // Arrange
+        var phone = Device("phone");
+        var laptop = Device("laptop");
+        await phone.GetRequiredService<IPrayerService>().MarkAsPrayedAsync(PrayerName.Asr);
+
+        // Act
+        await phone.GetRequiredService<EventLogSync>().SyncAsync();
+        var report = await laptop.GetRequiredService<EventLogSync>().SyncAsync();
+        var day = await laptop.GetRequiredService<IPrayerService>().GetDayAsync(new DateOnly(2026, 12, 19));
+
+        // Assert
+        Assert.Equal(1, report.EventsImported);
+        Assert.True(day.Value!.Prayers.Single(p => p.Prayer == PrayerName.Asr).IsPrayed);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ShouldImportNothing_WhenRunTwice()
+    {
+        var phone = Device("phone");
+        var laptop = Device("laptop");
+        await phone.GetRequiredService<INotesService>().CaptureAsync("فكرة", "");
+        await phone.GetRequiredService<EventLogSync>().SyncAsync();
+
+        await laptop.GetRequiredService<EventLogSync>().SyncAsync();
+        var second = await laptop.GetRequiredService<EventLogSync>().SyncAsync();
+
+        Assert.Equal(0, second.EventsImported);
+    }
+
+    [Fact]
+    public async Task ClaudeBridge_ShouldWriteTodaysSummary()
+    {
+        var phone = Device("phone");
+        await phone.GetRequiredService<IPrayerService>().MarkAsPrayedAsync(PrayerName.Asr);
+
+        await phone.GetRequiredService<ClaudeBridge>().WriteSummaryAsync();
+        var summary = await phone.GetRequiredService<ISyncTarget>().ReadTextAsync(SyncPaths.ClaudeSummary);
+
+        Assert.NotNull(summary);
+        Assert.Contains("السبت 19 كانون الأول 2026", summary);
+        Assert.Contains("العصر 15:20: تمت 15:41", summary);
+    }
+
+    [Fact]
+    public async Task ClaudeBridge_ShouldActOnInboxItems_AndTickThem()
+    {
+        // Arrange
+        var phone = Device("phone");
+        var target = phone.GetRequiredService<ISyncTarget>();
+        await target.WriteTextAsync(SyncPaths.ClaudeInbox, "- [ ] موعد بكرا 5 مع أحمد\n- [ ] كتاب حلو اسمو العادات الذرية\n- [x] قديم\n");
+
+        // Act
+        var imported = await phone.GetRequiredService<ClaudeBridge>().ImportInboxAsync();
+        var inbox = await target.ReadTextAsync(SyncPaths.ClaudeInbox);
+        var appointments = await phone.GetRequiredService<IAgendaService>().GetDayAsync(new DateOnly(2026, 12, 20));
+        var notes = await phone.GetRequiredService<INotesService>().GetAsync(ClaudeBridge.InboxTag);
+
+        // Assert
+        Assert.Equal(2, imported);
+        Assert.Equal("موعد مع أحمد", Assert.Single(appointments).Title);
+        Assert.Equal("كتاب حلو اسمو العادات الذرية", Assert.Single(notes).Title);
+        Assert.Contains("- [x] موعد بكرا 5 مع أحمد", inbox);
+    }
+
+    [Fact]
+    public async Task ClaudeBridge_ShouldCreateTheInbox_TheFirstTime()
+    {
+        var phone = Device("phone");
+
+        var imported = await phone.GetRequiredService<ClaudeBridge>().ImportInboxAsync();
+        var inbox = await phone.GetRequiredService<ISyncTarget>().ReadTextAsync(SyncPaths.ClaudeInbox);
+
+        Assert.Equal(0, imported);
+        Assert.Contains("طلبات لسِجِل", inbox);
+        Assert.Equal(0, await phone.GetRequiredService<ClaudeBridge>().ImportInboxAsync());
+    }
+
+    [Fact]
+    public async Task FolderSyncTarget_ShouldRefusePathsOutsideTheFolder()
+    {
+        var target = Device("phone").GetRequiredService<ISyncTarget>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => target.WriteTextAsync("../escape.txt", "x"));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_driveFolder))
+            Directory.Delete(_driveFolder, recursive: true);
+    }
+}
+
+public class ReportTests
+{
+    [Fact]
+    public async Task GetDayAsync_ShouldScorePrayersAndWird()
+    {
+        // Arrange: 4 prayers on time, Asr late, the full wird read.
+        var (services, clock) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 5, 41));
+        var prayers = services.GetRequiredService<IPrayerService>();
+        var wird = services.GetRequiredService<IWirdService>();
+
+        await prayers.MarkAsPrayedAsync(PrayerName.Fajr);
+        await wird.PlanAsync(4, 45);
+        await wird.ReadUntilAsync(48);
+
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 12, 31);
+        await prayers.MarkAsPrayedAsync(PrayerName.Dhuhr);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 15, 41);
+        await prayers.MarkAsPrayedAsync(PrayerName.Asr);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 17, 43);
+        await prayers.MarkAsPrayedAsync(PrayerName.Maghrib);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 19, 10);
+        await prayers.MarkAsPrayedAsync(PrayerName.Isha);
+
+        // Act
+        var report = await services.GetRequiredService<IReportService>().GetDayAsync(new DateOnly(2026, 12, 19));
+
+        // Assert: 4 × 14 + 9 + 30.
+        Assert.Equal(4, report.Value!.PrayersOnTime);
+        Assert.Equal(95, report.Value.Score);
+        Assert.Equal(1, await services.GetRequiredService<IReportService>().GetPrayerStreakAsync(new DateOnly(2026, 12, 19)));
+    }
+}

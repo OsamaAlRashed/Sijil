@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sijil.Prayer\Sijil.Prayer.csproj" />
+  </ItemGroup>
+
+</Project>

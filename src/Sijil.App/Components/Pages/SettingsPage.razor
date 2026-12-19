@@ -1,0 +1,268 @@
+@page "/settings"
+@implements IDisposable
+@inject AppSettings Settings
+@inject IWirdService Wird
+@inject IGoogleAuth Google
+@inject AppLifecycle Lifecycle
+@inject ILocationService Location
+@inject IDateTimeProvider Clock
+@inject UpdateChecker Updates
+@inject IBrowserLauncher Browser
+
+<header class="page-header">
+    <h1>الإعدادات</h1>
+    <a href="" class="link-btn">رجوع لليوم</a>
+</header>
+
+<section class="col">
+    <h2 class="section-title" style="color: var(--teal)">الصلاة</h2>
+    <div class="card tight" style="gap: 12px">
+        <div class="field">
+            <label for="city">المدينة</label>
+            <div class="row">
+                <select id="city" class="input grow" value="@Settings.LocationName" @onchange="OnCityChanged">
+                    @if (!AppSettings.Cities.Any(c => c.Name == Settings.LocationName))
+                    {
+                        <option value="@Settings.LocationName">@Settings.LocationName</option>
+                    }
+                    @foreach (var city in AppSettings.Cities)
+                    {
+                        <option value="@city.Name">@city.Name</option>
+                    }
+                </select>
+                <button class="btn" disabled="@_locating" @onclick="UseMyLocationAsync">موقعي</button>
+            </div>
+        </div>
+        <div class="grid-2">
+            <div class="field">
+                <label for="method">طريقة الحساب</label>
+                <select id="method" class="input" value="@Settings.Method" @onchange="e => Save(() => Settings.Method = Enum.Parse<CalculationMethod>(e.Value!.ToString()!))">
+                    <option value="@CalculationMethod.Dubai">دبي</option>
+                    <option value="@CalculationMethod.UmmAlQura">أم القرى</option>
+                    <option value="@CalculationMethod.MuslimWorldLeague">رابطة العالم الإسلامي</option>
+                    <option value="@CalculationMethod.Egyptian">الهيئة المصرية</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="asr">العصر</label>
+                <select id="asr" class="input" value="@Settings.Asr" @onchange="e => Save(() => Settings.Asr = Enum.Parse<AsrMethod>(e.Value!.ToString()!))">
+                    <option value="@AsrMethod.Standard">الجمهور</option>
+                    <option value="@AsrMethod.Hanafi">الحنفي</option>
+                </select>
+            </div>
+        </div>
+        <div class="field">
+            <span class="label">أسلوب التذكير</span>
+            <div class="segmented">
+                @foreach (var (style, label) in Styles)
+                {
+                    <button aria-pressed="@(Settings.ReminderStyle == style ? "true" : "false")" @onclick="() => Save(() => Settings.ReminderStyle = style)">@label</button>
+                }
+            </div>
+        </div>
+        <div class="grid-2">
+            <div class="field"><label for="gentle">التذكير التاني بعد (د)</label><input id="gentle" type="number" min="5" max="90" class="input mono" value="@Settings.GentleReminderMinutes" @onchange="e => Save(() => Settings.GentleReminderMinutes = Int(e, 25))" /></div>
+            <div class="field"><label for="final">الأخير قبل الصلاة الجاية (د)</label><input id="final" type="number" min="10" max="120" class="input mono" value="@Settings.FinalReminderMinutes" @onchange="e => Save(() => Settings.FinalReminderMinutes = Int(e, 40))" /></div>
+        </div>
+    </div>
+</section>
+
+<section class="col">
+    <h2 class="section-title" style="color: var(--purple)">القرآن</h2>
+    <form class="card tight" style="gap: 12px" @onsubmit="PlanAsync">
+        <div class="grid-2">
+            <div class="field">
+                <label for="ppd">صفحات باليوم</label>
+                <select id="ppd" class="input" @bind="_pagesPerDay">
+                    @foreach (var n in new[] { 1, 2, 3, 4, 5, 10, 20 }) { <option value="@n">@n</option> }
+                </select>
+            </div>
+            <div class="field"><label for="start">من صفحة</label><input id="start" type="number" min="1" max="604" class="input mono" @bind="_startPage" /></div>
+        </div>
+        <span class="small muted">بتختم خلال @(Math.Ceiling((604 - _startPage + 1) / (double)Math.Max(1, _pagesPerDay))) يوم</span>
+        <button type="submit" class="btn">ابدأ هالخطة</button>
+        @if (_planSaved) { <span class="small" style="color: var(--teal)">انحفظت ✓</span> }
+    </form>
+</section>
+
+<section class="col">
+    <h2 class="section-title" style="color: var(--blue)">المزامنة</h2>
+    <div class="card tight" style="gap: 12px">
+        <div class="segmented">
+            <button aria-pressed="@(Settings.SyncMode == SyncMode.None ? "true" : "false")" @onclick="() => Save(() => Settings.SyncMode = SyncMode.None)">بدون</button>
+            <button aria-pressed="@(Settings.SyncMode == SyncMode.GoogleDrive ? "true" : "false")" @onclick="() => Save(() => Settings.SyncMode = SyncMode.GoogleDrive)">Google Drive</button>
+            <button aria-pressed="@(Settings.SyncMode == SyncMode.Folder ? "true" : "false")" @onclick="() => Save(() => Settings.SyncMode = SyncMode.Folder)">فولدر</button>
+        </div>
+
+        @if (Settings.SyncMode == SyncMode.GoogleDrive)
+        {
+            @if (Google.HasCredentials)
+            {
+                <div class="settings-row"><span class="grow">الحساب</span><span class="small mono muted">@Google.AccountEmail</span><button class="link-btn" @onclick="SignOutAsync">خروج</button></div>
+            }
+            else
+            {
+                <div class="field"><label for="gid">Client ID</label><input id="gid" class="input mono small" dir="ltr" value="@Settings.GoogleClientId" @onchange="e => Save(() => Settings.GoogleClientId = e.Value?.ToString() ?? string.Empty)" /></div>
+                <div class="field"><label for="gsecret">Client Secret</label><input id="gsecret" class="input mono small" dir="ltr" value="@Settings.GoogleClientSecret" @onchange="e => Save(() => Settings.GoogleClientSecret = e.Value?.ToString() ?? string.Empty)" /></div>
+                <button class="btn primary" disabled="@_busy" @onclick="SignInAsync">سجّل دخول بـ Google</button>
+                <span class="small muted">بيفتح المتصفح، ولما توافق ارجع للتطبيق. سِجِل بيشوف بس الملفات يلي بيعملها هو.</span>
+            }
+        }
+        else if (Settings.SyncMode == SyncMode.Folder)
+        {
+            <div class="field">
+                <label for="folder">مسار الفولدر (جوّا Google Drive for desktop)</label>
+                <input id="folder" class="input mono small" dir="ltr" placeholder="G:\My Drive\Sijil" value="@Settings.SyncFolder" @onchange="e => Save(() => Settings.SyncFolder = e.Value?.ToString() ?? string.Empty)" />
+            </div>
+        }
+
+        @if (Settings.SyncMode != SyncMode.None)
+        {
+            <div class="settings-row">
+                <span class="grow small">@SyncStatus</span>
+                <button class="btn" disabled="@_busy" @onclick="SyncNowAsync">زامن هلأ</button>
+            </div>
+        }
+        @if (_error is not null) { <p class="error">@_error</p> }
+    </div>
+</section>
+
+<section class="col">
+    <h2 class="section-title" style="color: var(--amber)">Claude وDuet</h2>
+    <div class="card tight" style="gap: 0">
+        <Toggle Label="ملخص يومي على Drive" Value="Settings.ClaudeSummary" Changed="v => Save(() => Settings.ClaudeSummary = v)" />
+        <Toggle Label="المواعيد والمهام" Value="Settings.ClaudeSummaryAgenda" Changed="v => Save(() => Settings.ClaudeSummaryAgenda = v)" />
+        <Toggle Label="الصلاة والورد" Value="Settings.ClaudeSummaryPrayer" Changed="v => Save(() => Settings.ClaudeSummaryPrayer = v)" />
+        <Toggle Label="الملاحظات المثبّتة بس" Value="Settings.ClaudeSummaryNotes" Changed="v => Save(() => Settings.ClaudeSummaryNotes = v)" />
+        <div class="settings-row"><span class="grow">الخزنة</span><span class="small" style="color: var(--orange)">دايماً مستثناة</span></div>
+        <Toggle Label="نفّذ طلبات Claude من inbox.md" Value="Settings.ClaudeInbox" Changed="v => Save(() => Settings.ClaudeInbox = v)" />
+    </div>
+    <span class="small muted" style="line-height: 1.6">Duet بيقرأ <span class="mono">Sijil/claude/today.md</span> من Drive، وبيكتب طلباته بـ <span class="mono">Sijil/claude/inbox.md</span>.</span>
+</section>
+
+<section class="col">
+    <h2 class="section-title muted">عن سِجِل</h2>
+    <div class="card tight" style="gap: 0">
+        <div class="settings-row">
+            <span class="grow">الإصدار</span>
+            <span class="mono small muted">@Updates.Installed.Display</span>
+            <button class="link-btn" disabled="@_checking" @onclick="CheckUpdatesAsync">@(_checking ? "عم افحص…" : "افحص التحديثات")</button>
+        </div>
+        @if (Updates.Available is { } update)
+        {
+            <div class="settings-row">
+                <span class="grow">في نسخة أحدث <span class="mono">@update.Version</span></span>
+                <button class="btn primary" @onclick="() => Browser.OpenAsync(update.DownloadUrl)">نزّلها</button>
+            </div>
+        }
+        else if (_updateStatus is not null)
+        {
+            <div class="settings-row"><span class="grow small muted">@_updateStatus</span></div>
+        }
+        <div class="settings-row"><span class="grow">نص القرآن</span><span class="small muted">موسوعة القرآن الكريم (quranenc)</span></div>
+        <div class="settings-row"><span class="grow">التفسير</span><span class="small muted">الميسّر · مجمع الملك فهد</span></div>
+    </div>
+</section>
+
+@code {
+    private static readonly (ReminderStyle, string)[] Styles =
+        [(ReminderStyle.Calm, "هادئ"), (ReminderStyle.Balanced, "متوازن"), (ReminderStyle.Firm, "حازم")];
+
+    private int _pagesPerDay = 4;
+    private int _startPage = 1;
+    private bool _planSaved, _busy, _locating, _checking;
+    private string? _error, _updateStatus;
+
+    private async Task CheckUpdatesAsync()
+    {
+        _checking = true;
+        var result = await Updates.CheckAsync();
+        _checking = false;
+        _updateStatus = result switch
+        {
+            { IsFailed: true } => result.Message,
+            { Value: null } => "عندك آخر نسخة.",
+            _ => null,
+        };
+    }
+
+    private string SyncStatus => Lifecycle.LastSync switch
+    {
+        null => "لسا ما تزامن",
+        { Error: { } error } => $"ما زبطت: {error}",
+        { Events: { } e } => $"آخر مزامنة {Lifecycle.LastSyncAt:HH:mm} · {e.EventsImported} جديد",
+        _ => $"آخر مزامنة {Lifecycle.LastSyncAt:HH:mm}",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Lifecycle.SyncCompleted += OnSynced;
+        var progress = await Wird.GetProgressAsync(Clock.Today);
+        if (progress.IsSucceeded)
+            (_pagesPerDay, _startPage) = (progress.Value.Plan.PagesPerDay, Math.Min(604, progress.Value.NextPage));
+    }
+
+    private void Save(Action change)
+    {
+        change();
+        Settings.Apply();
+    }
+
+    private void OnCityChanged(ChangeEventArgs e)
+    {
+        var city = AppSettings.Cities.FirstOrDefault(c => c.Name == e.Value?.ToString());
+        if (city is null)
+            return;
+
+        Save(() => (Settings.LocationName, Settings.Latitude, Settings.Longitude) = (city.Name, city.Latitude, city.Longitude));
+    }
+
+    private async Task UseMyLocationAsync()
+    {
+        _locating = true;
+        var here = await Location.GetCurrentAsync();
+        _locating = false;
+
+        if (here is not { } h)
+        {
+            _error = "ما قدرت آخد الموقع. تأكد من صلاحية الموقع.";
+            return;
+        }
+
+        Save(() => (Settings.LocationName, Settings.Latitude, Settings.Longitude) = ("موقعي", h.Latitude, h.Longitude));
+    }
+
+    private async Task PlanAsync()
+    {
+        var result = await Wird.PlanAsync(_pagesPerDay, Math.Clamp(_startPage, 1, 604));
+        _planSaved = result.IsSucceeded;
+        _error = result.IsFailed ? result.Message : null;
+    }
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        var result = await Google.SignInAsync();
+        _busy = false;
+        _error = result.IsFailed ? result.Message : null;
+
+        if (result.IsSucceeded)
+            await SyncNowAsync();
+    }
+
+    private async Task SignOutAsync() => await Google.SignOutAsync();
+
+    private async Task SyncNowAsync()
+    {
+        _busy = true;
+        var report = await Lifecycle.SyncNowAsync();
+        _busy = false;
+        _error = report.Error;
+    }
+
+    private static int Int(ChangeEventArgs e, int fallback) => int.TryParse(e.Value?.ToString(), out var v) ? v : fallback;
+
+    private void OnSynced() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Lifecycle.SyncCompleted -= OnSynced;
+}

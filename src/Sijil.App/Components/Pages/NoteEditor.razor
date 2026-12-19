@@ -1,0 +1,127 @@
+@page "/notes/new"
+@page "/notes/{Id:guid}"
+@inject INotesService Notes
+@inject IQuranTextSource Quran
+@inject NavigationManager Navigation
+
+<header class="page-header" style="align-items: center">
+    <a href="notes" class="link-btn">الملاحظات</a>
+    <span class="mono small muted">@_status</span>
+    <button class="link-btn" style="font-weight: 600" disabled="@_busy" @onclick="SaveAsync">تم</button>
+</header>
+
+<label for="title" class="sr-only">العنوان</label>
+<input id="title" class="input ghost" placeholder="العنوان" @bind="_title" />
+
+<div class="field">
+    <label for="tags">تاغات (افصل بمسافة)</label>
+    <input id="tags" class="input" placeholder="#تأملات #أفكار" @bind="_tags" />
+</div>
+
+@if (_ayah is not null)
+{
+    <a class="card tight" href="quran" style="color: inherit; gap: 4px">
+        <span class="small" style="color: var(--purple)">آية مربوطة · @_ayah.Ref</span>
+        <span style="font-family: var(--quran); font-size: 19px; line-height: 1.9">@_ayah.Text</span>
+    </a>
+}
+
+<label for="body" class="sr-only">النص</label>
+<textarea id="body" class="input" rows="12" placeholder="اكتب…" @bind="_body"></textarea>
+
+<div class="row">
+    <button class="btn grow" @onclick="() => _pinned = !_pinned">@(_pinned ? "مثبّتة ✓" : "ثبّت فوق")</button>
+    @if (Id is not null)
+    {
+        <button class="btn danger grow" disabled="@_busy" @onclick="ArchiveAsync">أرشفة</button>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <p class="error">@_error</p>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "ayah")] public string? AyahParameter { get; set; }
+
+    private string _title = "";
+    private string _body = "";
+    private string _tags = "";
+    private bool _pinned;
+    private bool _wasPinned;
+    private AyahText? _ayah;
+    private string? _status;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            var note = (await Notes.GetAsync()).FirstOrDefault(n => n.Id == id);
+            if (note is null)
+            {
+                Navigation.NavigateTo("notes");
+                return;
+            }
+
+            (_title, _body, _pinned, _wasPinned) = (note.Title, note.Body, note.IsPinned, note.IsPinned);
+            _tags = string.Join(' ', note.Tags.Select(t => "#" + t));
+            _status = $"آخر تعديل {note.UpdatedAt:HH:mm}";
+
+            if (note.Ayah is { } linked)
+                _ayah = (await Quran.GetAyahAsync(linked)).Value;
+        }
+        else if (AyahParameter?.Split(':') is [var s, var a] && int.TryParse(s, out var surah) && int.TryParse(a, out var number))
+        {
+            var ayah = await Quran.GetAyahAsync(new AyahRef(surah, number));
+            if (ayah.IsSucceeded)
+            {
+                _ayah = ayah.Value;
+                _title = "تأمّل";
+                _tags = "#تأملات";
+            }
+        }
+    }
+
+    private IEnumerable<string> Tags => _tags.Split(' ', ',', '،').Where(t => t.Trim('#').Length > 0);
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        Guid noteId;
+
+        if (Id is { } id)
+        {
+            var edited = await Notes.EditAsync(id, _title, _body, Tags);
+            if (edited.IsFailed) { Fail(edited.Message); return; }
+            noteId = id;
+        }
+        else
+        {
+            var captured = await Notes.CaptureAsync(_title, _body, Tags, _ayah?.Ref);
+            if (captured.IsFailed) { Fail(captured.Message); return; }
+            noteId = captured.Value.Id;
+        }
+
+        if (_pinned != _wasPinned)
+            await Notes.PinAsync(noteId, _pinned);
+
+        Navigation.NavigateTo("notes");
+    }
+
+    private async Task ArchiveAsync()
+    {
+        _busy = true;
+        await Notes.ArchiveAsync(Id!.Value);
+        Navigation.NavigateTo("notes");
+    }
+
+    private void Fail(string message)
+    {
+        _error = message;
+        _busy = false;
+    }
+}

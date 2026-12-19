@@ -1,0 +1,146 @@
+@page "/welcome"
+@inject AppSettings Settings
+@inject IWirdService Wird
+@inject IPrayerTimesProvider PrayerTimes
+@inject IAppNotifications Notifications
+@inject AppLifecycle Lifecycle
+@inject IDateTimeProvider Clock
+@inject NavigationManager Navigation
+
+<div class="stack" style="min-height: 80vh; padding-top: 16px">
+    <div class="col">
+        <span class="icon-btn" style="width: 56px; height: 56px; border-radius: 16px; background: var(--teal-soft); color: var(--teal); border: 0"><span style="width: 28px"><Icon Name="logo" StrokeWidth="1.8" /></span></span>
+        <h1 style="font-size: 40px">سِجِل</h1>
+        <p class="text-2" style="line-height: 1.7">دماغك التاني. يومك وصلاتك وورد القرآن وأفكارك، كلهم بمكان واحد على جهازك.</p>
+    </div>
+
+    <div class="row">
+        <span class="mono small muted">@_step / 3</span>
+        <div class="segments grow">
+            @for (var i = 1; i <= 3; i++) { <span class="@(i <= _step ? "ok" : "")"></span> }
+        </div>
+    </div>
+
+    @if (_step == 1)
+    {
+        <div class="col">
+            <h2 style="font-size: 20px">وين ساكن؟</h2>
+            <div class="field">
+                <label for="city">المدينة</label>
+                <select id="city" class="input" @bind="_city">
+                    @foreach (var c in AppSettings.Cities) { <option value="@c.Name">@c.Name</option> }
+                </select>
+            </div>
+            <div class="field">
+                <label for="method">طريقة حساب أوقات الصلاة</label>
+                <select id="method" class="input" @bind="_method">
+                    <option value="@CalculationMethod.Dubai">دبي (دائرة الشؤون الإسلامية)</option>
+                    <option value="@CalculationMethod.UmmAlQura">أم القرى</option>
+                    <option value="@CalculationMethod.MuslimWorldLeague">رابطة العالم الإسلامي</option>
+                    <option value="@CalculationMethod.Egyptian">الهيئة المصرية</option>
+                </select>
+            </div>
+            <div class="grid-3" style="grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px">
+                @foreach (var (name, time) in PreviewTimes())
+                {
+                    <div class="tile" style="align-items: center; padding: 8px 2px"><span class="small muted">@name</span><span class="mono small">@time</span></div>
+                }
+            </div>
+        </div>
+    }
+    else if (_step == 2)
+    {
+        <div class="col">
+            <h2 style="font-size: 20px">خطة الختمة</h2>
+            <p class="small text-2">كم صفحة بدك تقرأ باليوم؟ فيك تغيّرها أي وقت.</p>
+            <div class="row wrap">
+                @foreach (var n in new[] { 1, 2, 4, 10, 20 })
+                {
+                    <button class="filter mono" style="width: 58px; height: 48px" aria-pressed="@(_pages == n ? "true" : "false")" @onclick="() => _pages = n">@n</button>
+                }
+            </div>
+            <div class="card tight row between" style="flex-direction: row">
+                <span>بتختم خلال</span>
+                <span class="mono" style="font-size: 22px; color: var(--purple)">@Math.Ceiling(604.0 / _pages) <span class="small muted" style="font-family: var(--font)">يوم</span></span>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="col">
+            <h2 style="font-size: 20px">شلون بدك نذكّرك؟</h2>
+            @foreach (var (style, title, description) in Styles)
+            {
+                <button class="card tight" style="text-align: right; cursor: pointer; @(_style == style ? "border-color: var(--teal)" : "")" aria-pressed="@(_style == style ? "true" : "false")" @onclick="() => _style = style">
+                    <strong>@title</strong>
+                    <span class="small text-2" style="line-height: 1.6">@description</span>
+                </button>
+            }
+        </div>
+    }
+
+    <div class="col" style="margin-top: auto">
+        @if (_step < 3)
+        {
+            <button class="btn primary block" style="min-height: 52px" @onclick="() => _step++">كمّل</button>
+        }
+        else
+        {
+            <button class="btn primary block" style="min-height: 52px" disabled="@_busy" @onclick="FinishAsync">يلا نبلّش</button>
+        }
+        <span class="small muted center">ربط Google Drive وClaude بعدين من الإعدادات</span>
+    </div>
+</div>
+
+@code {
+    private static readonly (ReminderStyle, string, string)[] Styles =
+    [
+        (ReminderStyle.Calm, "هادئ", "تنبيه وحيد عند الأذان، وبس."),
+        (ReminderStyle.Balanced, "متوازن", "عند الأذان، تذكير بعد 25 د، وتنبيه أخير قبل الصلاة الجاية."),
+        (ReminderStyle.Firm, "حازم", "متل المتوازن، بس التنبيه الأخير بيضل لحتى تأشّر."),
+    ];
+
+    private int _step = 1;
+    private string _city = AppSettings.Cities[0].Name;
+    private CalculationMethod _method = CalculationMethod.Dubai;
+    private int _pages = 4;
+    private ReminderStyle _style = ReminderStyle.Balanced;
+    private bool _busy;
+
+    private IEnumerable<(string, string)> PreviewTimes()
+    {
+        ApplyLocation();
+        var times = PrayerTimes.GetTimes(Clock.Today);
+        if (times.IsFailed)
+            yield break;
+
+        foreach (var prayer in Enum.GetValues<PrayerName>())
+            yield return (prayer.ToArabic(), times.Value.StartOf(prayer).ToString("HH:mm"));
+    }
+
+    private void ApplyLocation()
+    {
+        var city = AppSettings.Cities.First(c => c.Name == _city);
+        if (Settings.LocationName == city.Name && Settings.Method == _method)
+            return;
+
+        (Settings.LocationName, Settings.Latitude, Settings.Longitude, Settings.Method) = (city.Name, city.Latitude, city.Longitude, _method);
+        Settings.Apply();
+    }
+
+    private async Task FinishAsync()
+    {
+        _busy = true;
+
+        ApplyLocation();
+        Settings.ReminderStyle = _style;
+        Settings.OnboardingDone = true;
+        Settings.Apply();
+
+        await Wird.PlanAsync(_pages);
+        await Notifications.RequestPermissionAsync();
+        await Lifecycle.OnForegroundAsync();
+
+        Navigation.NavigateTo("");
+    }
+}

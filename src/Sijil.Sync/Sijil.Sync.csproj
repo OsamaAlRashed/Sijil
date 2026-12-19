@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Google Drive sync of the event log, and the daily summary Claude reads.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Reports\Sijil.Reports.csproj" />
+    <ProjectReference Include="..\Sijil.Notes\Sijil.Notes.csproj" />
+    <ProjectReference Include="..\Sijil.Commands\Sijil.Commands.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sijil.Agenda\Sijil.Agenda.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Commands\Sijil.Commands.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Notes\Sijil.Notes.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Quran\Sijil.Quran.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Reports\Sijil.Reports.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Sync\Sijil.Sync.csproj" />
+    <ProjectReference Include="..\..\src\Sijil.Vault\Sijil.Vault.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Data\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

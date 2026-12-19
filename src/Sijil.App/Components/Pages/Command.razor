@@ -1,0 +1,164 @@
+@page "/command"
+@inject ICommandService Commands
+@inject IAppNotifications Notifications
+@inject IAgendaService Agenda
+@inject NavigationManager Navigation
+
+<header class="page-header">
+    <h1>شريط الأوامر</h1>
+    <a href="" class="link-btn">سكّر</a>
+</header>
+
+<form class="sheet" @onsubmit="ExecuteAsync">
+    <div class="row" style="border: 1px solid var(--teal); border-radius: 12px; padding: 0 12px; height: 50px; background: var(--ink)">
+        <span style="color: var(--teal); width: 18px"><Icon Name="terminal" /></span>
+        <label for="cmd" class="sr-only">الأمر</label>
+        <input id="cmd" class="grow" style="background: transparent; border: 0; outline: none; font-size: 15px"
+               placeholder="موعد بكرا 5 مع أحمد بالمول" autocomplete="off" autofocus
+               value="@_text" @oninput="OnInput" />
+    </div>
+
+    @if (_preview is { } p && _text.Length > 0)
+    {
+        <div class="col">
+            <span class="small muted">فهمت عليك:</span>
+            <div class="card tight" style="background: var(--ink)">
+                <div class="row">
+                    <span class="chip @KindChip(p.Kind)">@KindName(p.Kind)</span>
+                    <strong class="grow">@(string.IsNullOrWhiteSpace(p.Title) ? "…" : p.Title)</strong>
+                </div>
+                <div class="grid-2 small">
+                    @if (p.Date is { } date)
+                    {
+                        <span class="muted">اليوم</span><span>@ArabicDate.Format(date)</span>
+                    }
+                    @if (p.Start is { } start)
+                    {
+                        <span class="muted">الوقت</span><span class="mono">@start.ToString("HH:mm") – @p.End?.ToString("HH:mm")</span>
+                    }
+                    @if (p.Due is { } due)
+                    {
+                        <span class="muted">قبل</span><span class="mono">@due.ToString("HH:mm")</span>
+                    }
+                    @if (p.Place is not null)
+                    {
+                        <span class="muted">المكان</span><span>@p.Place</span>
+                    }
+                    @if (p.ToPage is { } toPage)
+                    {
+                        <span class="muted">لحد صفحة</span><span class="mono">@toPage</span>
+                    }
+                    @if (p.Tags.Count > 0)
+                    {
+                        <span class="muted">تاغات</span><span>@string.Join(" ", p.Tags.Select(t => "#" + t))</span>
+                    }
+                </div>
+                @foreach (var conflict in p.Conflicts)
+                {
+                    <p class="card warn tight small">@conflict.Prayer.ToArabic() @conflict.Adhan.ToString("HH:mm") بنص الموعد · رح ذكّرك فيها</p>
+                }
+                @if (p.Problem is not null)
+                {
+                    <p class="error">@p.Problem</p>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="row">
+        <button type="submit" class="btn primary" style="flex: 2" disabled="@(_preview is null || !_preview.CanExecute || _busy)">حفظ · Enter</button>
+        <a href="agenda/new" class="btn" style="flex: 1">تفاصيل</a>
+    </div>
+
+    @if (_message is not null)
+    {
+        <p class="small" style="color: var(--teal)">@_message</p>
+    }
+
+    <div class="col" style="gap: 0; border-top: 1px solid var(--divider); padding-top: 10px">
+        <span class="small muted" style="padding-bottom: 6px">الأوامر</span>
+        @foreach (var (prefix, label, hint) in Hints)
+        {
+            <button type="button" class="row" style="height: 44px; background: none; border: 0; text-align: right; cursor: pointer" @onclick="() => Use(prefix)">
+                <span class="mono" style="width: 74px; color: var(--teal)">@prefix</span>
+                <span class="grow">@label</span>
+                <span class="small muted">@hint</span>
+            </button>
+        }
+    </div>
+</form>
+
+@code {
+    private static readonly (string Prefix, string Label, string Hint)[] Hints =
+    [
+        ("موعد", "موعد جديد", "بكرا 5 مع أحمد"),
+        ("ملاحظة:", "ملاحظة سريعة للوارد", "أي نص #تاغ"),
+        ("مهمة", "مهمة لليوم", "قبل المغرب"),
+        ("ورد", "سجّل قراءة", "لصفحة 52"),
+    ];
+
+    private string _text = "";
+    private ParsedCommand? _preview;
+    private string? _message;
+    private bool _busy;
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        _preview = _text.Trim().Length == 0 ? null : Commands.Preview(_text);
+        _message = null;
+    }
+
+    private void Use(string prefix)
+    {
+        _text = prefix + " ";
+        _preview = Commands.Preview(_text);
+    }
+
+    private async Task ExecuteAsync()
+    {
+        if (_preview is null || !_preview.CanExecute)
+            return;
+
+        _busy = true;
+        var outcome = await Commands.ExecuteAsync(_preview);
+        _busy = false;
+
+        if (outcome.IsFailed)
+        {
+            _message = outcome.Message;
+            return;
+        }
+
+        if (outcome.Value.Command.Kind == CommandKind.Appointment && outcome.Value.CreatedId is { } id)
+        {
+            var date = outcome.Value.Command.Date!.Value;
+            var created = (await Agenda.GetDayAsync(date)).FirstOrDefault(a => a.Id == id);
+            if (created is not null)
+                await Notifications.ScheduleAppointmentAsync(created with { RemindBefore = TimeSpan.FromMinutes(30) });
+
+            Navigation.NavigateTo($"agenda?date={date:yyyy-MM-dd}");
+            return;
+        }
+
+        _message = $"تم: {outcome.Value.Command.Title}";
+        _text = "";
+        _preview = null;
+    }
+
+    private static string KindName(CommandKind kind) => kind switch
+    {
+        CommandKind.Appointment => "موعد",
+        CommandKind.Task => "مهمة",
+        CommandKind.Wird => "ورد",
+        _ => "ملاحظة",
+    };
+
+    private static string KindChip(CommandKind kind) => kind switch
+    {
+        CommandKind.Appointment => "blue",
+        CommandKind.Task => "pending",
+        CommandKind.Wird => "quran",
+        _ => "",
+    };
+}

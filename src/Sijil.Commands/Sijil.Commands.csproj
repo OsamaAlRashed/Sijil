@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The command bar: understands "موعد بكرا 5 مع أحمد بالمول" and acts on it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Prayer\Sijil.Prayer.csproj" />
+    <ProjectReference Include="..\Sijil.Agenda\Sijil.Agenda.csproj" />
+    <ProjectReference Include="..\Sijil.Notes\Sijil.Notes.csproj" />
+    <ProjectReference Include="..\Sijil.Quran\Sijil.Quran.csproj" />
+  </ItemGroup>
+
+</Project>

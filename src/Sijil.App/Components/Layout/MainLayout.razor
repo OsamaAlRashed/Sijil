@@ -1,0 +1,21 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <nav class="tabs" aria-label="الأقسام">
+        <div class="side-brand"><span class="icon-btn" style="color: var(--teal); background: var(--teal-soft); border: 0"><Icon Name="logo" StrokeWidth="1.8" /></span>سِجِل</div>
+        <NavLink href="" Match="NavLinkMatch.All" class="tab"><Icon Name="today" />اليوم</NavLink>
+        <NavLink href="agenda" class="tab"><Icon Name="agenda" />المواعيد</NavLink>
+        <NavLink href="prayer" class="tab"><Icon Name="prayer" />الصلاة</NavLink>
+        <NavLink href="quran" class="tab tab-quran"><Icon Name="quran" />القرآن</NavLink>
+        <NavLink href="notes" class="tab"><Icon Name="notes" />الملاحظات</NavLink>
+        <div class="side-extra">
+            <NavLink href="reports" class="tab"><Icon Name="reports" />التقارير</NavLink>
+            <NavLink href="vault" class="tab"><Icon Name="lock" />الخزنة</NavLink>
+            <NavLink href="settings" class="tab"><Icon Name="settings" />الإعدادات</NavLink>
+        </div>
+    </nav>
+
+    <main class="content">
+        @Body
+    </main>
+</div>

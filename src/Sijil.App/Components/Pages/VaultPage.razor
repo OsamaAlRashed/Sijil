@@ -1,0 +1,208 @@
+@page "/vault"
+@implements IDisposable
+@inject IVaultSession Vault
+@inject IClipboardService Clipboard
+
+<header class="page-header">
+    <div>
+        <p class="sub">حساباتي وكلمات السر</p>
+        <h1>الخزنة</h1>
+    </div>
+    @if (Vault.IsUnlocked)
+    {
+        <button class="btn" @onclick="Lock">سكّر الخزنة</button>
+    }
+</header>
+
+<div class="card tight small" style="gap: 6px">
+    <span class="row"><span style="width: 16px; color: var(--teal)"><Icon Name="check" StrokeWidth="1.8" /></span>مشفّرة على جهازك بكلمة سر رئيسية</span>
+    <span class="row"><span style="width: 16px; color: var(--teal)"><Icon Name="check" StrokeWidth="1.8" /></span>نسختها على Drive ملف مشفّر لحالو</span>
+    <span class="row"><span style="width: 16px; color: var(--teal)"><Icon Name="check" StrokeWidth="1.8" /></span>ما بتطلع بملخص Drive ولا بيشوفها Claude</span>
+</div>
+
+@if (_exists is null)
+{
+    <p class="muted">لحظة…</p>
+}
+else if (!Vault.IsUnlocked)
+{
+    <form class="card center" style="padding: 28px 20px; align-items: center" @onsubmit="OpenAsync">
+        <span class="icon-btn" style="width: 72px; height: 72px; border-radius: 22px; background: var(--surface-2); border: 0"><span style="width: 34px"><Icon Name="lock" StrokeWidth="1.5" /></span></span>
+        <strong>@(_exists == true ? "الخزنة مسكّرة" : "عمل خزنة جديدة")</strong>
+        <span class="small muted">@(_exists == true ? "بتسكر لحالها بعد دقيقتين من آخر استعمال" : "كلمة السر الرئيسية ما بتنحفظ بأي مكان. إذا نسيتها، ما في طريقة ترجع الخزنة.")</span>
+        <label for="master" class="sr-only">كلمة السر الرئيسية</label>
+        <input id="master" type="password" class="input" placeholder="كلمة السر الرئيسية" autocomplete="current-password" @bind="_master" />
+        @if (_exists == false)
+        {
+            <label for="confirm" class="sr-only">أعد كتابتها</label>
+            <input id="confirm" type="password" class="input" placeholder="أعد كتابتها" autocomplete="new-password" @bind="_confirm" />
+        }
+        <button type="submit" class="btn primary block" disabled="@_busy">@(_exists == true ? "افتح" : "اعمل الخزنة")</button>
+        @if (_error is not null) { <p class="error">@_error</p> }
+    </form>
+}
+else
+{
+    @if (_reused.Count > 0)
+    {
+        <div class="card tight warn row between" style="flex-direction: row">
+            <span class="small">@_reused.Sum(g => g.Count) حسابات بكلمات سر مكررة · الأفضل تغيّرهم</span>
+            <span class="mono">@_reused.Count</span>
+        </div>
+    }
+
+    <ul class="card list">
+        @foreach (var entry in _entries)
+        {
+            <li>
+                <span class="icon-btn" style="width: 38px; height: 38px; border-radius: 10px; background: var(--surface-2); border: 0; font-weight: 700">@entry.Name[..1].ToUpperInvariant()</span>
+                <button class="grow col" style="gap: 2px; background: none; border: 0; text-align: right; cursor: pointer; padding: 6px 0" @onclick="() => Edit(entry)">
+                    <strong>@entry.Name</strong>
+                    <span class="mono small muted">@(entry.Username ?? "") @(_shown == entry.Id ? entry.Secret : "••••••••••")</span>
+                </button>
+                <button class="icon-btn" aria-label="أظهر" @onclick="() => _shown = _shown == entry.Id ? null : entry.Id"><Icon Name="eye" /></button>
+                <button class="icon-btn" aria-label="انسخ كلمة السر" @onclick="() => CopyAsync(entry)"><Icon Name="copy" /></button>
+            </li>
+        }
+        @if (_entries.Count == 0)
+        {
+            <li class="muted">لسا فاضية.</li>
+        }
+    </ul>
+
+    <form class="card" @onsubmit="SaveAsync">
+        <strong>@(_editing == Guid.Empty ? "حساب جديد" : "تعديل الحساب")</strong>
+        <div class="grid-2">
+            <div class="field"><label for="v-name">الاسم</label><input id="v-name" class="input" @bind="_name" /></div>
+            <div class="field"><label for="v-user">المستخدم</label><input id="v-user" class="input" autocomplete="off" @bind="_username" /></div>
+        </div>
+        <div class="field"><label for="v-secret">كلمة السر</label><input id="v-secret" type="password" class="input" autocomplete="new-password" @bind="_secret" /></div>
+        <div class="field"><label for="v-url">الرابط</label><input id="v-url" class="input" dir="ltr" @bind="_url" /></div>
+        <div class="row">
+            <button type="submit" class="btn primary grow" disabled="@_busy">حفظ</button>
+            @if (_editing != Guid.Empty)
+            {
+                <button type="button" class="btn danger" @onclick="DeleteAsync">حذف</button>
+                <button type="button" class="btn" @onclick="Reset">إلغاء</button>
+            }
+        </div>
+        @if (_error is not null) { <p class="error">@_error</p> }
+    </form>
+
+    @if (_copied) { <div class="toast" role="status">انسخت ✓ · بتنمسح من الحافظة لحالها</div> }
+}
+
+@code {
+    private bool? _exists;
+    private string _master = "", _confirm = "";
+    private IReadOnlyList<VaultEntry> _entries = [];
+    private IReadOnlyList<IReadOnlyList<VaultEntry>> _reused = [];
+    private Guid _editing = Guid.Empty;
+    private Guid? _shown;
+    private string _name = "", _username = "", _secret = "", _url = "";
+    private string? _error;
+    private bool _busy, _copied;
+    private CancellationTokenSource? _clearClipboard;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _exists = await Vault.ExistsAsync();
+        Refresh();
+    }
+
+    private async Task OpenAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        if (_exists == false && _master != _confirm)
+        {
+            _error = "كلمتين السر مو متطابقين.";
+            _busy = false;
+            return;
+        }
+
+        var result = _exists == true ? await Vault.UnlockAsync(_master) : await Vault.CreateAsync(_master);
+        _busy = false;
+        _master = _confirm = "";
+
+        if (result.IsFailed)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        _exists = true;
+        Refresh();
+    }
+
+    private void Lock()
+    {
+        Vault.Lock();
+        _entries = [];
+        Reset();
+    }
+
+    private void Refresh()
+    {
+        if (!Vault.IsUnlocked)
+            return;
+
+        _entries = Vault.GetEntries().Value ?? [];
+        _reused = Vault.FindReusedSecrets().Value ?? [];
+    }
+
+    private void Edit(VaultEntry entry)
+        => (_editing, _name, _username, _secret, _url) = (entry.Id, entry.Name, entry.Username ?? "", entry.Secret, entry.Url ?? "");
+
+    private void Reset()
+    {
+        (_editing, _name, _username, _secret, _url) = (Guid.Empty, "", "", "", "");
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        var result = await Vault.SaveEntryAsync(new VaultEntry(_editing, _name.Trim(), _username.Trim(), _secret, _url.Trim(), null, default));
+        _busy = false;
+
+        if (result.IsFailed)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        Reset();
+        Refresh();
+    }
+
+    private async Task DeleteAsync()
+    {
+        await Vault.DeleteEntryAsync(_editing);
+        Reset();
+        Refresh();
+    }
+
+    // The copied password is wiped from the clipboard after 30 seconds.
+    private async Task CopyAsync(VaultEntry entry)
+    {
+        await Clipboard.SetTextAsync(entry.Secret);
+        _copied = true;
+
+        _clearClipboard?.Cancel();
+        _clearClipboard = new CancellationTokenSource();
+        var token = _clearClipboard.Token;
+
+        _ = Task.Delay(TimeSpan.FromSeconds(30), token).ContinueWith(async t =>
+        {
+            if (t.IsCanceled)
+                return;
+
+            await Clipboard.SetTextAsync("");
+            await InvokeAsync(() => { _copied = false; StateHasChanged(); });
+        }, TaskScheduler.Default);
+    }
+
+    public void Dispose() => _clearClipboard?.Cancel();
+}

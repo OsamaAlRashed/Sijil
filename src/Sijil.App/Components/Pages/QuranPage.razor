@@ -1,0 +1,157 @@
+@page "/quran"
+@inject IWirdService Wird
+@inject IQuranTextSource Text
+@inject IDateTimeProvider Clock
+
+<header class="page-header">
+    <div>
+        <p class="sub">خطة الختمة · @(_progress?.Plan.PagesPerDay ?? 0) صفحات باليوم</p>
+        <h1>ورد اليوم</h1>
+    </div>
+    <span class="mono" style="color: var(--purple)">@(_progress?.PagesReadToday ?? 0)/@(_progress?.Plan.PagesPerDay ?? 0)</span>
+</header>
+
+@if (_progress is { } progress)
+{
+    <div class="card tight">
+        <div class="row between small">
+            <span>@SurahName · الجزء @(_ayat.FirstOrDefault()?.Juz ?? 0)</span>
+            <span class="mono muted">ص @progress.NextPage / 604</span>
+        </div>
+        <div class="bar quran"><span style="width: @progress.Percent%"></span></div>
+        <span class="small muted">
+            @if (progress.IsKhatmaComplete)
+            {
+                <text>الله يتقبّل، خلصت الختمة. ابدأ وحدة جديدة من الإعدادات.</text>
+            }
+            else
+            {
+                <text>باقي @progress.DaysRemaining يوم على الختمة بهالمعدّل</text>
+            }
+        </span>
+    </div>
+
+    <div class="segmented">
+        <button aria-pressed="@(!_wholePage ? "true" : "false")" @onclick="() => _wholePage = false">آية بآية مع الشرح</button>
+        <button aria-pressed="@(_wholePage ? "true" : "false")" @onclick="() => _wholePage = true">صفحة كاملة</button>
+    </div>
+
+    <div class="row between">
+        <button class="link-btn" disabled="@(_page <= 1)" @onclick="() => GoToAsync(_page - 1)">‹ الصفحة @(_page - 1)</button>
+        <span class="mono small muted">صفحة @_page</span>
+        <button class="link-btn" disabled="@(_page >= 604)" @onclick="() => GoToAsync(_page + 1)">الصفحة @(_page + 1) ›</button>
+    </div>
+
+    @if (_wholePage)
+    {
+        <div class="card">
+            <p class="page-text">
+                @foreach (var ayah in _ayat)
+                {
+                    @ayah.Text<span class="ayah-num">﴿@ayah.Ref.Ayah﴾</span>
+                }
+            </p>
+        </div>
+    }
+    else
+    {
+        @foreach (var ayah in _ayat)
+        {
+            <div class="card">
+                <p class="ayah">@ayah.Text</p>
+                <div class="row between small muted">
+                    <span>@SurahOf(ayah.Ref.Surah) · <span class="mono">@ayah.Ref.Ayah</span></span>
+                    <a href="notes/new?ayah=@ayah.Ref.Surah:@ayah.Ref.Ayah" class="row" style="gap: 6px; color: var(--purple)"><span style="width: 16px"><Icon Name="pen" /></span>تأمّل</a>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(ayah.Tafsir))
+                {
+                    <div class="col" style="border-top: 1px solid var(--divider); padding-top: 12px; gap: 4px">
+                        <span class="small" style="color: var(--purple); font-weight: 600">الشرح</span>
+                        <p class="tafsir">@ayah.Tafsir</p>
+                    </div>
+                }
+            </div>
+        }
+        <p class="small muted center">الشرح من التفسير الميسّر</p>
+    }
+
+    <div class="row">
+        @if (!progress.IsTodayDone)
+        {
+            <button class="btn quran" style="flex: 2" disabled="@_busy" @onclick="FinishTodayAsync">خلّصت الورد ✓</button>
+        }
+        else
+        {
+            <div class="card tight center" style="flex: 2; background: var(--purple-soft); color: var(--purple); border: 0">تم ورد اليوم · الله يتقبّل</div>
+        }
+        <button class="btn" style="flex: 1" disabled="@(_busy || _page < progress.NextPage)" @onclick="FinishPageAsync">وقفت هون</button>
+    </div>
+
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+}
+
+@code {
+    private WirdProgress? _progress;
+    private IReadOnlyList<SurahInfo> _surahs = [];
+    private IReadOnlyList<AyahText> _ayat = [];
+    private int _page = 1;
+    private bool _wholePage;
+    private bool _busy;
+    private string? _error;
+
+    private string SurahName => _ayat.Count == 0 ? "" : "سورة " + SurahOf(_ayat[0].Ref.Surah);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _surahs = await Text.GetSurahsAsync();
+        await LoadAsync();
+        await GoToAsync(Math.Min(604, _progress?.NextPage ?? 1));
+    }
+
+    private async Task LoadAsync()
+    {
+        var progress = await Wird.GetProgressAsync(Clock.Today);
+        _progress = progress.IsSucceeded ? progress.Value : null;
+        _error = progress.IsFailed ? progress.Message : null;
+    }
+
+    private async Task GoToAsync(int page)
+    {
+        _page = Math.Clamp(page, 1, 604);
+        _ayat = await Text.GetPageAsync(_page);
+    }
+
+    /// <summary>"وقفت هون": everything up to the page on screen counts as read.</summary>
+    private async Task FinishPageAsync() => await ReadUntilAsync(_page);
+
+    private async Task FinishTodayAsync()
+    {
+        if (_progress is null)
+            return;
+
+        var remaining = Math.Max(1, _progress.Plan.PagesPerDay - _progress.PagesReadToday);
+        await ReadUntilAsync(Math.Min(604, _progress.NextPage + remaining - 1));
+    }
+
+    private async Task ReadUntilAsync(int page)
+    {
+        _busy = true;
+        var result = await Wird.ReadUntilAsync(page);
+        _busy = false;
+
+        if (result.IsFailed)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        _progress = result.Value;
+        _error = null;
+        await GoToAsync(Math.Min(604, _progress.NextPage));
+    }
+
+    private string SurahOf(int number) => _surahs.FirstOrDefault(s => s.Number == number)?.Name ?? number.ToString();
+}

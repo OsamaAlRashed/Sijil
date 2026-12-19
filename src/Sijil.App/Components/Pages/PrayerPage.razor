@@ -1,0 +1,125 @@
+@page "/prayer"
+@implements IDisposable
+@inject IPrayerService Prayers
+@inject IReportService Reports
+@inject IEventStore Store
+@inject IDateTimeProvider Clock
+@inject IOptionsMonitor<PrayerOptions> Options
+
+<header class="page-header">
+    <div>
+        <p class="sub">@Options.CurrentValue.Location.Name · @ArabicDate.Format(Clock.Today)</p>
+        <h1>الصلاة</h1>
+    </div>
+</header>
+
+@if (_error is not null)
+{
+    <p class="card warn">@_error</p>
+}
+
+@if (_day is not null)
+{
+    <ul class="card list" style="padding: 4px 14px">
+        @foreach (var p in _day.Prayers)
+        {
+            var state = p.IsPrayed ? "ok" : p.Adhan <= Clock.Now ? "pending" : "";
+            <li>
+                <span class="dot @state"></span>
+                <strong class="grow" style="font-size: 16px">@p.Prayer.ToArabic()</strong>
+                <span class="mono muted">@p.Adhan.ToString("HH:mm")</span>
+                @if (p.IsPrayed)
+                {
+                    <button class="chip ok" style="border: 0; cursor: pointer" title="اضغط للتراجع" @onclick="() => UnmarkAsync(p.Prayer)">تمت @p.PrayedAt!.Value.ToString("HH:mm")</button>
+                }
+                else if (p.Adhan <= Clock.Now)
+                {
+                    <button class="chip pending" style="border: 0; cursor: pointer" @onclick="() => MarkAsync(p.Prayer)">صلّيت؟</button>
+                }
+                else
+                {
+                    <span class="chip">جاية</span>
+                }
+            </li>
+            @if (p.Prayer == PrayerName.Fajr)
+            {
+                <li class="muted small"><span class="dot"></span><span class="grow">الشروق</span><span class="mono">@_day.Times.Sunrise.ToString("HH:mm")</span><span class="chip">—</span></li>
+            }
+        }
+    </ul>
+
+    @if (_day.Current(Clock.Now) is { IsPrayed: false } current)
+    {
+        <button class="btn primary block" @onclick="() => MarkAsync(current.Prayer)">صلّيت @current.Prayer.ToArabic() ✓</button>
+    }
+}
+
+<section class="col">
+    <h2>شلون بنبّهك</h2>
+    <div class="card steps">
+        <div class="step">
+            <div class="num"><b class="chip ok">1</b><i></i></div>
+            <div class="body"><strong>عند الأذان</strong><span>إشعار هادئ مرة وحدة.</span></div>
+        </div>
+        @if (Options.CurrentValue.ReminderStyle != ReminderStyle.Calm)
+        {
+            <div class="step">
+                <div class="num"><b class="chip pending">2</b><i></i></div>
+                <div class="body"><strong>بعد @((int)Options.CurrentValue.GentleReminderAfter.TotalMinutes) دقيقة، إذا ما ضغطت «تم»</strong><span>تذكير بدون صوت، وزر «صلّيت» جوّا الإشعار.</span></div>
+            </div>
+            <div class="step">
+                <div class="num"><b class="chip final">3</b></div>
+                <div class="body" style="padding-bottom: 0">
+                    <strong>قبل الصلاة الجاية بـ @((int)Options.CurrentValue.FinalReminderBefore.TotalMinutes) دقيقة</strong>
+                    <span>تنبيه أوضح بصوت@(Options.CurrentValue.ReminderStyle == ReminderStyle.Firm ? "، وبيضل مثبّت لحتى تأشّر" : "").</span>
+                </div>
+            </div>
+        }
+        <p class="small muted" style="border-top: 1px solid var(--divider); padding-top: 10px; margin-top: 10px">الفجر: التنبيه الأخير قبل الشروق · العشاء: قبل نص الليل. بتتغيّر من <a href="settings">الإعدادات</a>.</p>
+    </div>
+</section>
+
+<div class="card tight row between">
+    <div class="col" style="gap: 2px"><span class="small muted">سلسلة الالتزام</span><span>كل الصلوات مأشّرة</span></div>
+    <span class="mono" style="font-size: 26px; color: var(--teal)">@_streak <span class="small muted" style="font-family: var(--font)">يوم</span></span>
+</div>
+
+@code {
+    private PrayerDayOverview? _day;
+    private int _streak;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Store.EventRecorded += OnEventRecorded;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var day = await Prayers.GetDayAsync(Clock.Today);
+        _day = day.IsSucceeded ? day.Value : null;
+        _error = day.IsFailed ? day.Message : null;
+
+        var today = Clock.Today;
+        _streak = _day?.PrayedCount == 5
+            ? await Reports.GetPrayerStreakAsync(today)
+            : await Reports.GetPrayerStreakAsync(today.AddDays(-1));
+    }
+
+    private async Task MarkAsync(PrayerName prayer)
+    {
+        var result = await Prayers.MarkAsPrayedAsync(prayer);
+        _error = result.IsFailed ? result.Message : null;
+    }
+
+    private async Task UnmarkAsync(PrayerName prayer) => await Prayers.UnmarkAsync(prayer);
+
+    private void OnEventRecorded(object? sender, EventEnvelope envelope)
+    {
+        if (envelope.Stream == "prayer")
+            _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    }
+
+    public void Dispose() => Store.EventRecorded -= OnEventRecorded;
+}

@@ -1,0 +1,140 @@
+@page "/agenda"
+@implements IDisposable
+@inject IAgendaService Agenda
+@inject IPrayerTimesProvider PrayerTimes
+@inject IAppNotifications Notifications
+@inject IEventStore Store
+@inject IDateTimeProvider Clock
+
+<header class="page-header">
+    <div>
+        <p class="sub">@ArabicDate.MonthName(_selected.Month) @_selected.Year · @ArabicDate.Hijri(_selected)</p>
+        <h1>المواعيد</h1>
+    </div>
+    <a class="icon-btn" href="agenda/new?date=@_selected.ToString("yyyy-MM-dd")" aria-label="موعد جديد" style="background: var(--teal); color: var(--on-accent); border: 0"><Icon Name="plus" StrokeWidth="2" /></a>
+</header>
+
+<div class="row between">
+    <button class="link-btn" @onclick="() => Shift(-7)">‹ الأسبوع الماضي</button>
+    <button class="link-btn" @onclick="GoToday">اليوم</button>
+    <button class="link-btn" @onclick="() => Shift(7)">الأسبوع الجاي ›</button>
+</div>
+
+<div class="week">
+    @for (var i = 0; i < 7; i++)
+    {
+        var day = _weekStart.AddDays(i);
+        <button class="day" aria-pressed="@(day == _selected ? "true" : "false")" @onclick="() => SelectAsync(day)">
+            <span class="small">@ArabicDate.DayName(day.DayOfWeek).Replace("ال", "")</span>
+            <span class="n">@day.Day</span>
+        </button>
+    }
+</div>
+
+<div class="col" style="gap: 6px">
+    @foreach (var item in _items)
+    {
+        if (item.Appointment is null)
+        {
+            <div class="prayer-divider"><span style="width: 14px"><Icon Name="prayer" /></span>@item.Label <span class="mono">@item.At.ToString("HH:mm")</span></div>
+        }
+        else
+        {
+            var a = item.Appointment;
+            <div class="card tight event @(a.Status == AppointmentStatus.Completed ? "done" : "")">
+                <div class="col" style="gap: 0; width: 46px; align-items: center">
+                    <span class="mono">@a.Start.ToString("HH:mm")</span>
+                    <span class="mono small muted">@a.End.ToString("HH:mm")</span>
+                </div>
+                <span class="accent"></span>
+                <div class="grow col" style="gap: 2px">
+                    <strong>@a.Title</strong>
+                    <span class="small muted">@(a.Place ?? "")@(a.Status == AppointmentStatus.Completed ? " · خلص ✓" : "")</span>
+                </div>
+                @if (a.Status == AppointmentStatus.Upcoming)
+                {
+                    <button class="btn" style="min-height: 36px; padding: 0 10px" aria-label="خلص" @onclick="() => CompleteAsync(a.Id)"><span style="width: 18px"><Icon Name="check" /></span></button>
+                    <button class="btn danger" style="min-height: 36px; padding: 0 10px" @onclick="() => CancelAsync(a.Id)">إلغاء</button>
+                }
+            </div>
+        }
+    }
+
+    @if (_items.All(i => i.Appointment is null))
+    {
+        <a class="card dashed center muted" href="command">يوم فاضي · اكتب «موعد …» لتضيف</a>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "date")] public string? DateParameter { get; set; }
+
+    private DateOnly _selected;
+    private DateOnly _weekStart;
+    private List<AgendaItem> _items = [];
+
+    private sealed record AgendaItem(DateTimeOffset At, string Label, Appointment? Appointment);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _selected = DateOnly.TryParse(DateParameter, CultureInfo.InvariantCulture, out var d) ? d : Clock.Today;
+        _weekStart = StartOfWeek(_selected);
+        Store.EventRecorded += OnEventRecorded;
+        await LoadAsync();
+    }
+
+    private async Task SelectAsync(DateOnly day)
+    {
+        _selected = day;
+        await LoadAsync();
+    }
+
+    private async Task Shift(int days)
+    {
+        _weekStart = _weekStart.AddDays(days);
+        _selected = _selected.AddDays(days);
+        await LoadAsync();
+    }
+
+    private async Task GoToday()
+    {
+        _selected = Clock.Today;
+        _weekStart = StartOfWeek(_selected);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var appointments = await Agenda.GetDayAsync(_selected);
+        var items = appointments.Select(a => new AgendaItem(a.Start, a.Title, a)).ToList();
+
+        var times = PrayerTimes.GetTimes(_selected);
+        if (times.IsSucceeded)
+        {
+            items.AddRange(Enum.GetValues<PrayerName>()
+                .Select(p => new AgendaItem(times.Value.StartOf(p), p.ToArabic(), null)));
+        }
+
+        _items = items.OrderBy(i => i.At).ToList();
+    }
+
+    private async Task CompleteAsync(Guid id) => await Agenda.CompleteAsync(id);
+
+    private async Task CancelAsync(Guid id)
+    {
+        await Agenda.CancelAsync(id);
+        await Notifications.CancelAppointmentAsync(id);
+    }
+
+    // The week starts on Saturday, like the calendar on the wall.
+    private static DateOnly StartOfWeek(DateOnly day)
+        => day.AddDays(-(((int)day.DayOfWeek + 1) % 7));
+
+    private void OnEventRecorded(object? sender, EventEnvelope envelope)
+    {
+        if (envelope.Stream == "agenda")
+            _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    }
+
+    public void Dispose() => Store.EventRecorded -= OnEventRecorded;
+}

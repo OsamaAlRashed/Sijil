@@ -1,0 +1,22 @@
+using Sijil.Core.Results;
+
+namespace Sijil.Agenda.Tasks;
+
+/// <summary>
+/// The day's to-dos. Unfinished ones from earlier days carry over to today.
+/// </summary>
+public interface ITaskService
+{
+    Task<SijilResult<TodoItem>> AddAsync(string title, DateOnly? date = null, DateTimeOffset? due = null, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<TodoItem>> CompleteAsync(Guid taskId, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<TodoItem>> ReopenAsync(Guid taskId, CancellationToken cancellationToken = default);
+
+    Task<SijilResult<TodoItem>> RemoveAsync(Guid taskId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The tasks of <paramref name="date"/>. For today, unfinished tasks from earlier days are included.
+    /// </summary>
+    Task<IReadOnlyList<TodoItem>> GetDayAsync(DateOnly date, CancellationToken cancellationToken = default);
+}

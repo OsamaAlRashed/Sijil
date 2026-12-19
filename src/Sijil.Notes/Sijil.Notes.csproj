@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Notes, tags, the inbox and reflections linked to ayat.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Quran\Sijil.Quran.csproj" />
+  </ItemGroup>
+
+</Project>

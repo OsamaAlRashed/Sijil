@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Appointments that know about prayer times.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Prayer\Sijil.Prayer.csproj" />
+  </ItemGroup>
+
+</Project>

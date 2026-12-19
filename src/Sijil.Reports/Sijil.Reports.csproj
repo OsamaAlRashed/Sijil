@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Daily, weekly and monthly reports built from the event log.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
+    <ProjectReference Include="..\Sijil.Prayer\Sijil.Prayer.csproj" />
+    <ProjectReference Include="..\Sijil.Quran\Sijil.Quran.csproj" />
+    <ProjectReference Include="..\Sijil.Agenda\Sijil.Agenda.csproj" />
+    <ProjectReference Include="..\Sijil.Notes\Sijil.Notes.csproj" />
+  </ItemGroup>
+
+</Project>

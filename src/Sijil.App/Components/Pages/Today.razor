@@ -1,0 +1,279 @@
+@page "/"
+@implements IDisposable
+@inject IPrayerService Prayers
+@inject ITaskService Tasks
+@inject IWirdService Wird
+@inject IAgendaService Agenda
+@inject IEventStore Store
+@inject IDateTimeProvider Clock
+@inject AppSettings Settings
+@inject UpdateChecker Updates
+@inject NavigationManager Navigation
+
+<header class="page-header">
+    <div>
+        <p class="sub">@ArabicDate.Format(_today) · @ArabicDate.Hijri(_today)</p>
+        <h1>@Greeting</h1>
+    </div>
+    <div class="row" style="gap: 6px">
+        <a class="icon-btn" href="reports" aria-label="التقارير"><Icon Name="reports" /></a>
+        <a class="icon-btn" href="vault" aria-label="الخزنة"><Icon Name="lock" /></a>
+        <a class="icon-btn" href="settings" aria-label="الإعدادات"><Icon Name="settings" /></a>
+    </div>
+</header>
+
+@if (_error is not null)
+{
+    <p class="card warn">@_error</p>
+}
+
+@if (Updates.Available is { } update)
+{
+    <a class="card tight row between" href="settings" style="text-decoration: none">
+        <span>في نسخة أحدث من سِجِل <span class="mono small">@update.Version</span></span>
+        <span class="small" style="color: var(--teal)">حدّث</span>
+    </a>
+}
+
+@if (_day is not null)
+{
+    <div class="wide-grid stack">
+        <div class="stack">
+            @if (_day.Current(Clock.Now) is { } current)
+            {
+                <section class="card" aria-live="polite">
+                    <div class="row between">
+                        <span class="muted small">الصلاة الحالية</span>
+                        @if (current.IsPrayed)
+                        {
+                            <span class="chip ok">تمت · @current.PrayedAt!.Value.ToString("HH:mm")</span>
+                        }
+                        else
+                        {
+                            <span class="chip pending">ما تأشرت بعد</span>
+                        }
+                    </div>
+                    <div class="row baseline">
+                        <span class="prayer-name">@current.Prayer.ToArabic()</span>
+                        <span class="mono muted">@current.Adhan.ToString("HH:mm")</span>
+                    </div>
+                    @if (!current.IsPrayed)
+                    {
+                        <div class="row">
+                            <button class="btn primary grow" disabled="@_busy" @onclick="() => MarkAsync(current.Prayer)">تم ✓</button>
+                            <button class="btn grow" disabled="@_busy" @onclick="() => SnoozeAsync(current.Prayer)">ذكّرني بعد شوي</button>
+                        </div>
+                    }
+                    else if (_day.Next(Clock.Now) is { } next)
+                    {
+                        <p class="small text-2">الجاية: @next.Prayer.ToArabic() <span class="mono">@next.Adhan.ToString("HH:mm")</span></p>
+                    }
+                </section>
+            }
+            else if (_day.Next(Clock.Now) is { } upcoming)
+            {
+                <section class="card">
+                    <span class="muted small">الصلاة الجاية</span>
+                    <div class="row baseline">
+                        <span class="prayer-name">@upcoming.Prayer.ToArabic()</span>
+                        <span class="mono muted">@upcoming.Adhan.ToString("HH:mm")</span>
+                    </div>
+                </section>
+            }
+
+            <section class="col">
+                <div class="row between baseline">
+                    <h2>صحة اليوم</h2>
+                    <a href="reports" class="small mono">status: @_score%</a>
+                </div>
+                <div class="grid-2">
+                    <a class="tile" href="prayer" style="color: inherit">
+                        <span class="muted small">الصلاة</span>
+                        <span class="value">@_day.PrayedCount/5</span>
+                        <div class="segments">
+                            @foreach (var p in _day.Prayers)
+                            {
+                                <span class="@(p.IsPrayed ? "ok" : p.Adhan <= Clock.Now ? "pending" : "")"></span>
+                            }
+                        </div>
+                    </a>
+                    <a class="tile" href="quran" style="color: inherit">
+                        <span class="muted small">الورد</span>
+                        <span class="value">@(_wird?.PagesReadToday ?? 0)/@(_wird?.Plan.PagesPerDay ?? 0) <span class="small muted" style="font-family: var(--font)">صفحات</span></span>
+                        <div class="bar quran"><span style="width: @Percent(_wird?.PagesReadToday ?? 0, _wird?.Plan.PagesPerDay ?? 1)%"></span></div>
+                    </a>
+                    <div class="tile">
+                        <span class="muted small">المهام</span>
+                        <span class="value">@_tasks.Count(t => t.IsDone)/@_tasks.Count</span>
+                        <div class="bar blue"><span style="width: @Percent(_tasks.Count(t => t.IsDone), Math.Max(1, _tasks.Count))%"></span></div>
+                    </div>
+                    <a class="tile" href="notes" style="color: inherit">
+                        <span class="muted small">ملاحظات اليوم</span>
+                        <span class="value">@_notesToday</span>
+                        <div class="bar amber"><span style="width: @Math.Min(100, _notesToday * 25)%"></span></div>
+                    </a>
+                </div>
+            </section>
+        </div>
+
+        <div class="stack">
+            <section class="col">
+                <h2>مهام اليوم</h2>
+                <div class="card tight" style="gap: 0">
+                    @foreach (var task in _tasks)
+                    {
+                        <label class="task @(task.IsDone ? "done" : "")">
+                            <input type="checkbox" checked="@task.IsDone" @onchange="() => ToggleAsync(task)" />
+                            <span class="grow">@task.Title</span>
+                            @if (task.Due is { } due)
+                            {
+                                <span class="chip @(task.IsOverdue(Clock.Now, _today) ? "final" : "")">@due.ToString("HH:mm")</span>
+                            }
+                            else if (task.Date < _today)
+                            {
+                                <span class="chip final">من قبل</span>
+                            }
+                        </label>
+                    }
+                    <form class="row" @onsubmit="AddTaskAsync" style="min-height: 44px">
+                        <label for="new-task" class="sr-only">مهمة جديدة</label>
+                        <input id="new-task" class="input" style="border: 0; padding: 0; background: transparent" placeholder="+ مهمة جديدة" @bind="_newTask" />
+                    </form>
+                </div>
+            </section>
+
+            <section class="col">
+                <h2>سجل اليوم</h2>
+                <ul class="card list log">
+                    @if (_log.Count == 0)
+                    {
+                        <li class="muted">لسا ما صار شي اليوم.</li>
+                    }
+                    @foreach (var line in _log)
+                    {
+                        <li class="@(line.Tone == "muted" ? "muted" : "")">
+                            <time>@line.At.ToString("HH:mm")</time>
+                            <span class="dot @line.Tone"></span>
+                            <span>@line.Text</span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        </div>
+    </div>
+}
+
+<a class="command-bar" href="command" aria-label="افتح شريط الأوامر">
+    <Icon Name="terminal" />
+    <span class="grow">موعد بكرا 5 مع أحمد…</span>
+    <span class="kbd">Ctrl K</span>
+</a>
+
+@code {
+    private DateOnly _today;
+    private PrayerDayOverview? _day;
+    private WirdProgress? _wird;
+    private IReadOnlyList<TodoItem> _tasks = [];
+    private List<LogLine> _log = [];
+    private int _notesToday;
+    private int _score;
+    private string? _error;
+    private string _newTask = "";
+    private bool _busy;
+
+    private string Greeting => Clock.Now.Hour is >= 4 and < 12 ? "صباح الخير يا أسامة" : "مسا الخير يا أسامة";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Settings.OnboardingDone)
+        {
+            Navigation.NavigateTo("welcome");
+            return;
+        }
+
+        Updates.Changed += OnUpdatesChanged;
+        _ = Updates.CheckIfDueAsync();
+
+        Store.EventRecorded += OnEventRecorded;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _today = Clock.Today;
+
+        var day = await Prayers.GetDayAsync(_today);
+        if (day.IsFailed)
+        {
+            _error = day.Message;
+            return;
+        }
+
+        _day = day.Value;
+        _tasks = await Tasks.GetDayAsync(_today);
+
+        var wird = await Wird.GetProgressAsync(_today);
+        _wird = wird.IsSucceeded ? wird.Value : null;
+
+        var offset = Clock.TimeZone.GetUtcOffset(_today.ToDateTime(TimeOnly.MinValue));
+        var events = await Store.ReadEventsAsync(EventQuery.ForDay(_today, offset));
+        _notesToday = events.Count(e => e.Event is Sijil.Notes.Events.NoteCaptured);
+
+        var upcoming = (await Agenda.GetDayAsync(_today))
+            .Where(a => a.Start > Clock.Now && a.Status == AppointmentStatus.Upcoming)
+            .Select(a => new LogLine(a.Start, $"جاي: {a.Title}", "muted"));
+
+        _log = events.Select(EventDescriber.Describe).OfType<LogLine>().Concat(upcoming).OrderBy(l => l.At).ToList();
+
+        var prayerPoints = _day.Prayers.Where(p => p.IsPrayed).Sum(p => p.IsLate(TimeSpan.FromMinutes(20)) ? 9 : 14);
+        var wirdPoints = _wird is null ? 0 : (int)Math.Round(30.0 * Math.Min(1, _wird.PagesReadToday / (double)_wird.Plan.PagesPerDay));
+        _score = prayerPoints + wirdPoints;
+    }
+
+    private async Task MarkAsync(PrayerName prayer)
+    {
+        _busy = true;
+        var result = await Prayers.MarkAsPrayedAsync(prayer);
+        _error = result.IsFailed ? result.Message : null;
+        _busy = false;
+    }
+
+    private async Task SnoozeAsync(PrayerName prayer)
+    {
+        _busy = true;
+        var result = await Prayers.SnoozeAsync(prayer, TimeSpan.FromMinutes(15));
+        _error = result.IsFailed ? result.Message : null;
+        _busy = false;
+    }
+
+    private async Task ToggleAsync(TodoItem task)
+    {
+        if (task.IsDone)
+            await Tasks.ReopenAsync(task.Id);
+        else
+            await Tasks.CompleteAsync(task.Id);
+    }
+
+    private async Task AddTaskAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTask))
+            return;
+
+        await Tasks.AddAsync(_newTask);
+        _newTask = "";
+    }
+
+    private static int Percent(int value, int total) => total <= 0 ? 0 : Math.Min(100, value * 100 / total);
+
+    // Anything recorded (here, from a notification, or from sync) refreshes the page.
+    private void OnEventRecorded(object? sender, EventEnvelope envelope)
+        => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    private void OnUpdatesChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Store.EventRecorded -= OnEventRecorded;
+        Updates.Changed -= OnUpdatesChanged;
+    }
+}

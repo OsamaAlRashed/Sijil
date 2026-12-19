@@ -1,0 +1,110 @@
+@page "/notes"
+@implements IDisposable
+@inject INotesService Notes
+@inject IEventStore Store
+
+<header class="page-header">
+    <h1>الملاحظات</h1>
+</header>
+
+<div class="row card tight" style="flex-direction: row; padding: 0 14px; height: 46px">
+    <span style="width: 18px; color: var(--muted)"><Icon Name="search" /></span>
+    <label for="q" class="sr-only">ابحث</label>
+    <input id="q" class="grow" style="background: transparent; border: 0; outline: none" placeholder="ابحث بالملاحظات والتأملات…" @bind="_query" @bind:event="oninput" />
+</div>
+
+<div class="row wrap" style="gap: 8px">
+    <button class="filter" aria-pressed="@(_tag is null ? "true" : "false")" @onclick="() => _tag = null">الكل</button>
+    @foreach (var tag in _tags)
+    {
+        <button class="filter" aria-pressed="@(_tag == tag ? "true" : "false")" @onclick="() => _tag = tag">#@tag</button>
+    }
+</div>
+
+@if (_notes.Count(n => n.IsInInbox) is > 0 and var inbox)
+{
+    <button class="card tight soft-teal row between" style="flex-direction: row; cursor: pointer; text-align: right" @onclick="() => _tag = InboxFilter">
+        <div class="col" style="gap: 2px"><strong>صندوق الوارد</strong><span class="small muted">ملاحظات سريعة لسا بدها ترتيب</span></div>
+        <span class="mono" style="font-size: 20px; color: var(--teal)">@inbox</span>
+    </button>
+}
+
+@foreach (var note in Visible)
+{
+    <a class="card" href="notes/@note.Id" style="color: inherit; gap: 6px">
+        <div class="row between">
+            <strong>@note.Title @if (note.IsPinned) { <span class="chip ok" style="margin-right: 6px">مثبّتة</span> }</strong>
+            <span class="mono small muted" style="white-space: nowrap">@When(note.UpdatedAt)</span>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(note.Body))
+        {
+            <p class="small text-2" style="line-height: 1.6">@Preview(note.Body)</p>
+        }
+        <div class="row small">
+            @foreach (var tag in note.Tags)
+            {
+                <span style="color: var(--amber)">#@tag</span>
+            }
+            @if (note.Ayah is { } ayah)
+            {
+                <span class="muted">· مربوطة بآية @ayah</span>
+            }
+        </div>
+    </a>
+}
+
+@if (!Visible.Any())
+{
+    <p class="muted center">ما في ملاحظات هون.</p>
+}
+
+<a class="fab" href="notes/new" aria-label="ملاحظة جديدة"><Icon Name="plus" StrokeWidth="2" /></a>
+
+@code {
+    private const string InboxFilter = "\u0000inbox";
+
+    private IReadOnlyList<Note> _notes = [];
+    private IReadOnlyList<string> _tags = [];
+    private string? _tag;
+    private string _query = "";
+
+    private IEnumerable<Note> Visible => _notes
+        .Where(n => _tag is null || (_tag == InboxFilter ? n.IsInInbox : n.Tags.Contains(_tag)))
+        .Where(n => _query.Length == 0
+            || n.Title.Contains(_query, StringComparison.CurrentCultureIgnoreCase)
+            || n.Body.Contains(_query, StringComparison.CurrentCultureIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Store.EventRecorded += OnEventRecorded;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _notes = await Notes.GetAsync();
+        _tags = _notes.SelectMany(n => n.Tags).GroupBy(t => t).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(12).ToList();
+    }
+
+    private static string Preview(string body) => body.Length <= 140 ? body : body[..140] + "…";
+
+    private static string When(DateTimeOffset at)
+    {
+        var days = (DateTimeOffset.Now.Date - at.Date).Days;
+        return days switch
+        {
+            0 => at.ToString("HH:mm"),
+            1 => "مبارح",
+            < 7 => ArabicDate.DayName(at.DayOfWeek),
+            _ => $"{at.Day} {ArabicDate.MonthName(at.Month)}",
+        };
+    }
+
+    private void OnEventRecorded(object? sender, EventEnvelope envelope)
+    {
+        if (envelope.Stream == "notes")
+            _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    }
+
+    public void Dispose() => Store.EventRecorded -= OnEventRecorded;
+}

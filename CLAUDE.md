@@ -1,0 +1,35 @@
+# سِجِل (Sijil) — notes for Claude
+
+Osama's personal "second brain" app: prayers with escalating reminders, agenda and tasks, notes,
+daily Quran wird with tafsir, reports, an encrypted vault, Google Drive sync and a Claude/Duet bridge.
+He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are English.
+
+## How changes ship
+- Every push to `main` runs `.github/workflows/release.yml`: tests → signed APK → GitHub release `v1.0.{run}`.
+  The app offers the update itself (`UpdateChecker`). So: **only push code that builds and passes tests.**
+- A failed run opens an issue titled `فشل … · #N` with the errors. Read it at
+  https://github.com/OsamaAlRashed/Sijil/issues and fix from there (the Actions logs need a sign-in).
+- Never touch `build/android/sijil.keystore.enc`, the signing alias, or `ApplicationId`: changing any of them
+  breaks updating over the installed app.
+- Write the commit message as release notes he'll read: short, Arabic, what changed for him.
+
+## Code style (match his NuGet packages: EasyRefreshToken, EasyDriveFilesManager)
+- Folders per project: Abstractions, Services, Models, Events, Options, DependencyInjection.
+- Expected failures return `SijilResult<T>` (Success/Failed, implicit from T). Exceptions are for bugs.
+- Time only through `IDateTimeProvider`. Registration through `AddSijilX()` extensions.
+- Everything is an event: `[SijilEvent("stream.action")]` records appended to the event store, state is replayed.
+  Imports are idempotent (that is what makes multi-device sync safe). Never edit or delete events.
+- `Sijil.Vault` stays isolated: nothing references it, it is synced only as the already-encrypted file.
+- Work chats and work email never come into this app.
+- Directory.Build.props: nullable, warnings as errors (except Sijil.App), XML docs on public API.
+- Tests: xUnit, `_sut`, `// Arrange // Act // Assert`, names like `Method_Should_When`. Add a test with every fix.
+
+## Layout
+- `src/Sijil.Core` event store, results, clock · `Sijil.Prayer` times (offline, Dubai method tuned to IACAD) and reminders
+- `Sijil.Agenda` appointments + tasks · `Sijil.Notes` · `Sijil.Quran` wird + bundled text/tafsir · `Sijil.Reports`
+- `Sijil.Commands` Arabic command parser · `Sijil.Sync` Drive/folder sync + Claude bridge · `Sijil.Vault`
+- `Sijil.Storage.Sqlite` · `Sijil.App` MAUI Blazor Hybrid (RTL; design system in `wwwroot/css/sijil.css`)
+- Design reference: the "سِجِل — تصميم التطبيق" artifact.
+
+## Not yet
+Expenses (deferred by Osama). Biometric vault unlock. Windows notifications.
