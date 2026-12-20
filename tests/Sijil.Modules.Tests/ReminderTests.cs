@@ -157,6 +157,7 @@ public class ReminderPhrasingTests
     [InlineData("ذكرني بالقطرة ٤ مرات في اليوم لمدة اسبوعين", "القطرة", 4, 14)]
     [InlineData("ذكرني بالدوا ٣ مرات كل يوم لعشر ايام", "الدوا", 3, 10)]
     [InlineData("ذكرني آخد حبة الضغط قبل النوم", "آخد حبة الضغط", 1, null)]
+    [InlineData("ذكرني اشرب دوا الأجرين كل يوم تلت مرات لمدة أسبوع", "اشرب دوا الأجرين", 3, 7)]
     [InlineData("ذكرني بالدوا عالفطور والغدا والعشا لأسبوع", "الدوا", 3, 7)]
     public void Phrasings(string input, string title, int timesPerDay, int? days)
     {

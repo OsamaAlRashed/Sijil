@@ -14,7 +14,8 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
 - Write the commit message as release notes he'll read: short, Arabic, what changed for him.
 
 ## Talking to Sijil from a chat (Google Drive connector)
-- Read `Sijil/claude/today.md` for his day.
+- Use the Drive account Sijil syncs to (he has two connected; the one with a `Sijil` folder).
+- Read `Sijil/claude/today.md` for his day. Put request files in the same `Sijil/claude` folder.
 - Requests need "نفّذ الطلبات يلي بيبعتها Claude" on in Settings (it asks Google for drive.readonly then; off by default
   so other users only grant the non-sensitive drive.file).
 - To add something: `create_file` a NEW text file titled `SijilRequest <yyyy-MM-dd HHmm>`, one request per line
