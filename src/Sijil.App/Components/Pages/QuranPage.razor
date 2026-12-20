@@ -9,7 +9,10 @@
         <p class="sub">خطة الختمة · @(_progress?.Plan.PagesPerDay ?? 0) صفحات باليوم</p>
         <h1>ورد اليوم</h1>
     </div>
-    <span class="mono" style="color: var(--purple)">@(_progress?.PagesReadToday ?? 0)/@(_progress?.Plan.PagesPerDay ?? 0)</span>
+    <div class="col" style="gap: 4px; align-items: flex-end">
+        <span class="mono" style="color: var(--purple)">@(_progress?.PagesReadToday ?? 0)/@(_progress?.Plan.PagesPerDay ?? 0)</span>
+        <a href="quran/khatmas" class="link-btn small">الختمات</a>
+    </div>
 </header>
 
 @if (_progress is { } progress)
@@ -23,7 +26,8 @@
         <span class="small muted">
             @if (progress.IsKhatmaComplete)
             {
-                <text>الله يتقبّل، خلصت الختمة. ابدأ وحدة جديدة من الإعدادات.</text>
+                <text>الله يتقبّل، خلصت الختمة 🤍</text>
+                <button class="btn quran block" style="margin-top: 8px" disabled="@_busy" @onclick="NewKhatmaAsync">ابدأ ختمة جديدة من الفاتحة</button>
             }
             else
             {
@@ -158,4 +162,14 @@
     }
 
     private string SurahOf(int number) => _surahs.FirstOrDefault(s => s.Number == number)?.Name ?? number.ToString();
+
+    private async Task NewKhatmaAsync()
+    {
+        _busy = true;
+        await Wird.PlanAsync(_progress!.Plan.PagesPerDay, 1);
+        var progress = await Wird.GetProgressAsync(Clock.Today);
+        _progress = progress.IsSucceeded ? progress.Value : _progress;
+        _busy = false;
+        await GoToAsync(1);
+    }
 }

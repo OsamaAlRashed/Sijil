@@ -4,6 +4,7 @@ using Sijil.Prayer.Abstractions;
 using Sijil.Prayer.DependencyInjection;
 using Sijil.Prayer.Enums;
 using Sijil.Prayer.Events;
+using Sijil.Prayer.Models;
 using Sijil.Tests.Shared;
 
 namespace Sijil.Prayer.Tests;
@@ -105,5 +106,79 @@ public class PrayerServiceTests
 
         // Assert
         Assert.True(day.Value!.Prayers.Single(p => p.Prayer == PrayerName.Isha).IsPrayed);
+    }
+}
+
+public class PrayerTimingTests
+{
+    private static readonly DateOnly Date = new(2026, 12, 19);
+
+    private static (IPrayerService Prayers, ISunnahService Sunnah) Create(int hour, int minute)
+    {
+        var (services, _) = TestHost.Create(FakeDateTimeProvider.At(2026, 12, 19, hour, minute), s =>
+        {
+            s.AddSingleton<IPrayerTimesProvider, FakePrayerTimesProvider>();
+            s.AddSijilPrayer();
+        });
+
+        return (services.GetRequiredService<IPrayerService>(), services.GetRequiredService<ISunnahService>());
+    }
+
+    [Fact]
+    public async Task MarkAsPrayedAsync_Should_BeOutOfTime_When_FajrIsMarkedAfterSunrise()
+    {
+        // Arrange: Fajr 05:36, sunrise 06:56
+        var (sut, _) = Create(7, 30);
+
+        // Act
+        var status = await sut.MarkAsPrayedAsync(PrayerName.Fajr);
+
+        // Assert
+        Assert.True(status.Value!.IsOutOfTime);
+        Assert.Equal(PrayerTiming.OutOfTime, status.Value.Timing(TimeSpan.FromMinutes(30), FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+    }
+
+    [Fact]
+    public async Task MarkAsPrayedAsync_Should_KeepItInTime_When_TheUserSaysItWasPrayedInItsTime()
+    {
+        var (sut, _) = Create(7, 30);
+
+        await sut.MarkAsPrayedAsync(PrayerName.Fajr, Date, FakeDateTimeProvider.At(2026, 12, 19, 6, 0));
+        var day = await sut.GetDayAsync(Date);
+
+        Assert.False(day.Value![PrayerName.Fajr].IsOutOfTime);
+        Assert.Equal(PrayerTiming.InTime, day.Value[PrayerName.Fajr].Timing(TimeSpan.FromMinutes(20), FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+    }
+
+    [Fact]
+    public async Task GetDayAsync_Should_ShowAPrayerAsMissed_When_ItsTimeRanOutUnmarked()
+    {
+        var (sut, _) = Create(7, 30);
+
+        var day = await sut.GetDayAsync(Date);
+
+        Assert.True(day.Value![PrayerName.Fajr].IsMissed(FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+        Assert.False(day.Value[PrayerName.Dhuhr].IsMissed(FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+    }
+
+    [Fact]
+    public async Task SunnahToggleAsync_Should_TickUntick_And_Count()
+    {
+        // Arrange
+        var (_, sut) = Create(22, 0);
+
+        // Act
+        await sut.ToggleAsync(Date, SunnahPrayer.FajrBefore);
+        await sut.ToggleAsync(Date, SunnahPrayer.Witr);
+        await sut.ToggleAsync(Date.AddDays(-1), SunnahPrayer.Witr);
+        await sut.ToggleAsync(Date, SunnahPrayer.Witr);
+        var today = await sut.GetDayAsync(Date);
+        var stats = await sut.GetStatsAsync(Date.AddDays(-1), Date);
+
+        // Assert
+        Assert.Equal([SunnahPrayer.FajrBefore], today);
+        Assert.Equal(2, stats.Total);
+        Assert.Equal(12, stats.Possible);
+        Assert.Equal(1, stats[SunnahPrayer.Witr]);
     }
 }

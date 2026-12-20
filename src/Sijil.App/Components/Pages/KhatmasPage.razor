@@ -1,0 +1,77 @@
+@page "/quran/khatmas"
+@inject IWirdService Wird
+
+<header class="page-header">
+    <div>
+        <p class="sub">من أول قراءة لآخر صفحة، مهما تغيّرت الخطة</p>
+        <h1>الختمات</h1>
+    </div>
+    <a href="quran" class="link-btn">رجوع للورد</a>
+</header>
+
+@if (_khatmas is null)
+{
+    <p class="muted small">لحظة…</p>
+}
+else if (_khatmas.Count == 0)
+{
+    <p class="card tight small text-2" style="margin: 0">لسا ما في قراءة مسجّلة. أول ما تأشّر لوين وصلت بالورد، بتبلّش ختمتك الأولى هون.</p>
+}
+else
+{
+    var finished = _khatmas.Where(k => k.IsFinished).ToList();
+    @if (finished.Count > 0)
+    {
+        <div class="grid-3">
+            <div class="tile"><span class="small muted">ختمات</span><span class="value" style="font-size: 20px; color: var(--purple)">@finished.Count</span></div>
+            <div class="tile"><span class="small muted">متوسط المدة</span><span class="value" style="font-size: 20px">@((int)Math.Round(finished.Average(k => k.Days!.Value)))<span class="small muted" style="font-family: var(--font)"> يوم</span></span></div>
+            <div class="tile"><span class="small muted">أسرع ختمة</span><span class="value" style="font-size: 20px; color: var(--teal)">@finished.Min(k => k.Days)<span class="small muted" style="font-family: var(--font)"> يوم</span></span></div>
+        </div>
+    }
+
+    <div class="col" style="gap: 10px">
+        @foreach (var k in _khatmas)
+        {
+            <div class="card col" style="gap: 8px">
+                <div class="row between baseline">
+                    <strong>الختمة @Ordinal(k.Number)</strong>
+                    @if (k.IsFinished)
+                    {
+                        <span class="chip ok">خلصت · @k.Days يوم</span>
+                    }
+                    else
+                    {
+                        <span class="chip quran">شغّالة · ص @Math.Min(k.ReachedPage, 604)</span>
+                    }
+                </div>
+                <div class="row between small">
+                    <span class="text-2">بلّشت</span>
+                    <span>@(k.StartedOn is { } s ? ArabicDate.Format(s) : "—")@(k.StartPage > 1 ? $" · من ص {k.StartPage}" : "")</span>
+                </div>
+                <div class="row between small">
+                    <span class="text-2">خلصت</span>
+                    <span>@(k.FinishedOn is { } f ? ArabicDate.Format(f) : "لسا")</span>
+                </div>
+                @if (!k.IsFinished)
+                {
+                    var total = Math.Max(1, 605 - k.StartPage);
+                    <div class="bar quran"><span style="width: @(k.PagesRead * 100 / total)%"></span></div>
+                    <span class="small muted">قرأت @k.PagesRead صفحة من @total</span>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<Khatma>? _khatmas;
+
+    protected override async Task OnInitializedAsync() => _khatmas = await Wird.GetKhatmasAsync();
+
+    private static string Ordinal(int n) => n switch
+    {
+        1 => "الأولى", 2 => "التانية", 3 => "التالتة", 4 => "الرابعة", 5 => "الخامسة",
+        6 => "السادسة", 7 => "السابعة", 8 => "التامنة", 9 => "التاسعة", 10 => "العاشرة",
+        _ => $"رقم {n}",
+    };
+}

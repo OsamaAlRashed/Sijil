@@ -81,3 +81,17 @@ public sealed record AyahText(AyahRef Ref, string Text, string? Tafsir, int Page
 /// A surah's number, Arabic name and length.
 /// </summary>
 public sealed record SurahInfo(int Number, string Name, int AyahCount);
+
+/// <summary>
+/// One khatma: from the first reading after a fresh start (page 1, or the first plan) to reaching the end of the mushaf.
+/// Plans changed along the way don't split it: only reading counts.
+/// </summary>
+public sealed record Khatma(int Number, int StartPage, DateOnly? StartedOn, DateOnly? FinishedOn, int ReachedPage)
+{
+    public bool IsFinished => FinishedOn is not null;
+
+    /// <summary>Days from the first reading to the last, both counted.</summary>
+    public int? Days => StartedOn is { } start && FinishedOn is { } end ? end.DayNumber - start.DayNumber + 1 : null;
+
+    public int PagesRead => Math.Max(0, Math.Min(ReachedPage, Mushaf.PageCount + 1) - StartPage);
+}

@@ -19,4 +19,10 @@ public interface INotesService
 
     /// <summary>Active notes, newest first, optionally with one tag.</summary>
     Task<IReadOnlyList<Note>> GetAsync(string? tag = null, CancellationToken cancellationToken = default);
+
+    /// <summary>The archived notes, newest first.</summary>
+    Task<IReadOnlyList<Note>> GetArchivedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Brings an archived note back.</summary>
+    Task<SijilResult<Note>> RestoreAsync(Guid noteId, CancellationToken cancellationToken = default);
 }

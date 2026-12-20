@@ -91,6 +91,56 @@ public sealed class WirdService(IEventStore store, IDateTimeProvider dateTimePro
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<Khatma>> GetKhatmasAsync(CancellationToken cancellationToken = default)
+    {
+        var events = await store.ReadEventsAsync(QuranStream, cancellationToken);
+        var undone = events.Select(e => e.Event).OfType<WirdMarkUndone>().Select(u => u.EventId).ToHashSet();
+
+        var khatmas = new List<Khatma>();
+        Khatma? current = null;
+        var position = 1;
+
+        foreach (var recorded in events.Where(e => !undone.Contains(e.Envelope.Id)))
+        {
+            switch (recorded.Event)
+            {
+                case KhatmaPlanned plan:
+                    // Starting again from page 1 (or the very first plan) opens a new khatma; another plan mid-way just continues it.
+                    if (current is null || plan.StartPage == 1)
+                    {
+                        if (current is { StartedOn: not null })
+                            khatmas.Add(current);
+
+                        current = new Khatma(khatmas.Count + 1, plan.StartPage, null, null, plan.StartPage);
+                    }
+
+                    position = plan.StartPage;
+                    break;
+
+                case WirdRead or WirdStoppedAt:
+                    var (date, next) = recorded.Event is WirdRead read ? (read.Date, read.ToPage + 1) : (((WirdStoppedAt)recorded.Event).Date, ((WirdStoppedAt)recorded.Event).ThroughPage + 1);
+                    current ??= new Khatma(khatmas.Count + 1, position, null, null, position);
+                    current = current with { StartedOn = current.StartedOn ?? date, ReachedPage = next };
+                    position = next;
+
+                    if (next > Mushaf.PageCount)
+                    {
+                        khatmas.Add(current with { FinishedOn = date });
+                        current = null;
+                        position = 1;
+                    }
+
+                    break;
+            }
+        }
+
+        if (current is { StartedOn: not null })
+            khatmas.Add(current);
+
+        return [.. khatmas.AsEnumerable().Reverse()];
+    }
+
+    /// <inheritdoc/>
     public async Task<SijilResult<WirdProgress>> UndoAsync(Guid undoId, CancellationToken cancellationToken = default)
     {
         var appended = await store.AppendAsync(new WirdMarkUndone(undoId), cancellationToken);

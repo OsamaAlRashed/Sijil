@@ -28,7 +28,7 @@ public sealed class PrayerService(
         var prayedAt = await GetPrayedAtAsync(date, cancellationToken);
 
         var statuses = Enum.GetValues<PrayerName>()
-            .Select(p => new PrayerStatus(p, times.Value.StartOf(p), prayedAt.TryGetValue(p, out var at) ? at : null))
+            .Select(p => new PrayerStatus(p, times.Value.StartOf(p), prayedAt.TryGetValue(p, out var at) ? at : null) { End = times.Value.EndOf(p) })
             .ToList();
 
         return new PrayerDayOverview(times.Value, statuses);
@@ -38,10 +38,12 @@ public sealed class PrayerService(
     public async Task<SijilResult<PrayerStatus>> MarkAsPrayedAsync(
         PrayerName prayer,
         DateOnly? date = null,
+        DateTimeOffset? prayedAt = null,
         CancellationToken cancellationToken = default)
     {
         var day = date ?? dateTimeProvider.Today;
         var now = dateTimeProvider.Now;
+        var at = prayedAt is { } given && given < now ? given : now;
 
         var overview = await GetDayAsync(day, cancellationToken);
         if (overview.IsFailed)
@@ -55,13 +57,16 @@ public sealed class PrayerService(
         if (status.IsPrayed)
             return status;
 
-        var appended = await store.AppendAsync(new PrayerMarked(day, prayer, now), cancellationToken);
+        if (at < status.Adhan)
+            at = status.Adhan;
+
+        var appended = await store.AppendAsync(new PrayerMarked(day, prayer, at), cancellationToken);
         if (appended.IsFailed)
             return SijilResult.Failed<PrayerStatus>(appended.Message);
 
         await scheduler.CancelAsync(day, prayer, cancellationToken);
 
-        return status with { PrayedAt = now };
+        return status with { PrayedAt = at };
     }
 
     /// <inheritdoc/>

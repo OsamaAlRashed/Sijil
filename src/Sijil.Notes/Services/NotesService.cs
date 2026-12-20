@@ -62,6 +62,24 @@ public sealed class NotesService(IEventStore store, IDateTimeProvider dateTimePr
             .ToList();
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Note>> GetArchivedAsync(CancellationToken cancellationToken = default)
+        => (await ProjectAsync(cancellationToken)).Values.Where(n => n.IsArchived).OrderByDescending(n => n.UpdatedAt).ToList();
+
+    /// <inheritdoc/>
+    public async Task<SijilResult<Note>> RestoreAsync(Guid noteId, CancellationToken cancellationToken = default)
+    {
+        var all = await ProjectAsync(cancellationToken);
+        if (!all.TryGetValue(noteId, out var note))
+            return SijilResult.Failed<Note>("الملاحظة مو موجودة.");
+
+        if (!note.IsArchived)
+            return note;
+
+        var appended = await store.AppendAsync(new NoteRestored(noteId), cancellationToken);
+        return appended.Map(envelope => note with { IsArchived = false, UpdatedAt = envelope.OccurredAt });
+    }
+
     private async Task<SijilResult<Note>> ChangeAsync<TEvent>(
         Guid noteId,
         TEvent change,
@@ -104,6 +122,10 @@ public sealed class NotesService(IEventStore store, IDateTimeProvider dateTimePr
 
                 case NoteArchived e when notes.TryGetValue(e.NoteId, out var n):
                     notes[n.Id] = n with { IsArchived = true, UpdatedAt = at };
+                    break;
+
+                case NoteRestored e when notes.TryGetValue(e.NoteId, out var restored):
+                    notes[restored.Id] = restored with { IsArchived = false, UpdatedAt = at };
                     break;
             }
         }

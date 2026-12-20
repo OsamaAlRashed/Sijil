@@ -14,3 +14,7 @@ public sealed record NotePinned(Guid NoteId, bool IsPinned) : ISijilEvent;
 
 [SijilEvent("notes.archived")]
 public sealed record NoteArchived(Guid NoteId) : ISijilEvent;
+
+/// <summary>An archived note brought back.</summary>
+[SijilEvent("notes.restored")]
+public sealed record NoteRestored(Guid NoteId) : ISijilEvent;

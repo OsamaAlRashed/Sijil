@@ -42,7 +42,11 @@ public interface IPrayerService
 {
     Task<SijilResult<PrayerDayOverview>> GetDayAsync(DateOnly date, CancellationToken cancellationToken = default);
 
-    Task<SijilResult<PrayerStatus>> MarkAsPrayedAsync(PrayerName prayer, DateOnly? date = null, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Marks a prayer as prayed, now, or at <paramref name="prayedAt"/> when it's marked after the fact
+    /// ("I prayed it in its time and forgot to mark it").
+    /// </summary>
+    Task<SijilResult<PrayerStatus>> MarkAsPrayedAsync(PrayerName prayer, DateOnly? date = null, DateTimeOffset? prayedAt = null, CancellationToken cancellationToken = default);
 
     Task<SijilResult<PrayerStatus>> UnmarkAsync(PrayerName prayer, DateOnly? date = null, CancellationToken cancellationToken = default);
 

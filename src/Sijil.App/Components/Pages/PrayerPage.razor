@@ -1,6 +1,7 @@
 @page "/prayer"
 @implements IDisposable
 @inject IPrayerService Prayers
+@inject ISunnahService Sunnah
 @inject IReportService Reports
 @inject IEventStore Store
 @inject IDateTimeProvider Clock
@@ -20,39 +21,135 @@
 
 @if (_day is not null)
 {
-    <ul class="card list" style="padding: 4px 14px">
+    <div class="card" style="padding: 2px 14px">
         @foreach (var p in _day.Prayers)
         {
-            var state = p.IsPrayed ? "ok" : p.Adhan <= Clock.Now ? "pending" : "";
-            <li>
-                <span class="dot @state"></span>
-                <strong class="grow" style="font-size: 16px">@p.Prayer.ToArabic()</strong>
-                <span class="mono muted">@p.Adhan.ToString("HH:mm")</span>
-                @if (p.IsPrayed)
+            var timing = p.Timing(LateAfter, Clock.Now);
+            var started = p.Adhan <= Clock.Now;
+            <div class="prayer-row">
+                <div class="head">
+                    <span class="dot @Dot(timing, started)"></span>
+                    <div class="col grow" style="gap: 0">
+                        <strong style="font-size: 16px">@p.Prayer.ToArabic()</strong>
+                        @if (p.End is { } end)
+                        {
+                            <span class="until">وقتها لحد <span class="mono">@end.ToString("HH:mm")</span>@(p.Prayer == PrayerName.Fajr ? " (الشروق)" : p.Prayer == PrayerName.Isha ? " (نص الليل)" : "")</span>
+                        }
+                    </div>
+                    <span class="mono muted">@p.Adhan.ToString("HH:mm")</span>
+                    @if (p.IsPrayed)
+                    {
+                        <button class="chip @Chip(timing)" title="اضغط للتراجع" @onclick="() => UnmarkAsync(p.Prayer)">@Label(timing) · @p.PrayedAt!.Value.ToString("HH:mm")</button>
+                    }
+                    else if (timing == PrayerTiming.Missed)
+                    {
+                        <button class="chip out" @onclick="() => AskAsync(p.Prayer)">طلع وقتها · صلّيت؟</button>
+                    }
+                    else if (started)
+                    {
+                        <button class="chip pending" @onclick="() => MarkAsync(p.Prayer)">صلّيت؟</button>
+                    }
+                    else
+                    {
+                        <span class="chip">جاية</span>
+                    }
+                </div>
+
+                @if (_asking == p.Prayer)
                 {
-                    <button class="chip ok" style="border: 0; cursor: pointer" title="اضغط للتراجع" @onclick="() => UnmarkAsync(p.Prayer)">تمت @p.PrayedAt!.Value.ToString("HH:mm")</button>
+                    <div class="late-choice">
+                        <span class="small text-2">وقت @p.Prayer.ToArabic() خلص الساعة <span class="mono">@p.End?.ToString("HH:mm")</span>. إيمت صلّيتها؟</span>
+                        <div class="row">
+                            <button class="btn grow" @onclick="() => MarkInTimeAsync(p)">بوقتها، بس نسيت أأشّر</button>
+                            <button class="btn grow" @onclick="() => MarkAsync(p.Prayer)">هلأ (قضاء)</button>
+                        </div>
+                        <button class="link-btn small" style="align-self: flex-start" @onclick="() => _asking = null">إلغاء</button>
+                    </div>
                 }
-                else if (p.Adhan <= Clock.Now)
+
+                @if (started)
                 {
-                    <button class="chip pending" style="border: 0; cursor: pointer" @onclick="() => MarkAsync(p.Prayer)">صلّيت؟</button>
+                    var sunnahs = SunnahPrayers.For(p.Prayer).ToList();
+                    @if (sunnahs.Count > 0)
+                    {
+                        <div class="sunnah-row">
+                            @foreach (var sunnah in sunnahs)
+                            {
+                                var done = _sunnah.Contains(sunnah);
+                                <button class="sunnah @(done ? "done" : "")" aria-pressed="@(done ? "true" : "false")" @onclick="() => ToggleSunnahAsync(sunnah)">
+                                    @(done ? "✓" : "○") @sunnah.ToArabic() <i>@Rakahs(sunnah)</i>
+                                </button>
+                            }
+                        </div>
+                    }
                 }
-                else
-                {
-                    <span class="chip">جاية</span>
-                }
-            </li>
+            </div>
             @if (p.Prayer == PrayerName.Fajr)
             {
-                <li class="muted small"><span class="dot"></span><span class="grow">الشروق</span><span class="mono">@_day.Times.Sunrise.ToString("HH:mm")</span><span class="chip">—</span></li>
+                <div class="prayer-row muted small" style="flex-direction: row; align-items: center; gap: 10px"><span class="dot"></span><span class="grow">الشروق</span><span class="mono">@_day.Times.Sunrise.ToString("HH:mm")</span></div>
             }
         }
-    </ul>
+    </div>
 
     @if (_day.Current(Clock.Now) is { IsPrayed: false } current)
     {
         <button class="btn primary block" @onclick="() => MarkAsync(current.Prayer)">صلّيت @current.Prayer.ToArabic() ✓</button>
+        @if (current.End is { } end && end - Clock.Now <= TimeSpan.FromMinutes(45))
+        {
+            <p class="card tight soft-amber small" style="margin: 0">باقي <b>@((int)Math.Ceiling((end - Clock.Now).TotalMinutes)) دقيقة</b> ويطلع وقت @current.Prayer.ToArabic(). لحّقها 🤍</p>
+        }
     }
 }
+
+@if (_timing is { Total: > 0 } t)
+{
+    <section class="col">
+        <div class="row between baseline"><h2>الفروض · آخر @t.Days يوم</h2><span class="small" style="color: var(--teal)"><span class="mono">@t.InTimePercent%</span> بوقتها</span></div>
+        <div class="card col" style="gap: 12px">
+            <div class="timing-bar">
+                <span style="width: @Pct(t.Early, t.Total)%; background: var(--teal)"></span>
+                <span style="width: @Pct(t.InTime, t.Total)%; background: var(--amber)"></span>
+                <span style="width: @Pct(t.OutOfTime, t.Total)%; background: var(--orange)"></span>
+            </div>
+            <div class="legend">
+                <span style="--c: var(--teal)">بأول الوقت @t.Early</span>
+                <span style="--c: var(--amber)">آخر الوقت @t.InTime</span>
+                <span style="--c: var(--orange)">بعد الوقت @t.OutOfTime</span>
+                <span style="--c: var(--faint)">فاتت @t.Missed</span>
+            </div>
+            @if (t.WorstPrayer is { } worst)
+            {
+                <span class="small text-2">أكتر صلاة بتطلع من وقتها: <b>@worst.ToArabic()</b>. حاول تأشّرها أول ما يأذّن.</span>
+            }
+            else
+            {
+                <span class="small text-2">ولا صلاة طلعت من وقتها بهالفترة. الله يثبّتك 🤍</span>
+            }
+        </div>
+    </section>
+}
+
+<section class="col">
+    <div class="row between baseline"><h2>السنن والوتر</h2><span class="small muted">بدون تنبيهات</span></div>
+    @if (_sunnahStats is { Days: > 0 } st)
+    {
+        <div class="card col" style="gap: 10px">
+            <div class="row between small"><span class="text-2">آخر @st.Days يوم</span><span class="mono" style="color: var(--teal)">@st.Percent%</span></div>
+            @foreach (var sunnah in SunnahPrayers.All)
+            {
+                <div class="meter-row">
+                    <span>@sunnah.ToArabic()</span>
+                    <div class="meter"><span style="width: @Pct(st[sunnah], st.Days)%"></span></div>
+                    <span class="mono small muted" style="text-align: end">@st[sunnah]/@st.Days</span>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="card tight small text-2" style="margin: 0">أشّر على السنن تحت كل صلاة، وهون رح تطلع إحصائياتك.</p>
+    }
+</section>
 
 <section class="col">
     <h2>شلون بنبّهك</h2>
@@ -86,6 +183,19 @@
 
 @code {
     private PrayerDayOverview? _day;
+    private IReadOnlySet<SunnahPrayer> _sunnah = new HashSet<SunnahPrayer>();
+    private SunnahStats? _sunnahStats;
+    private TimingStats? _timing;
+    private PrayerName? _asking;
+
+    private TimeSpan LateAfter => Options.CurrentValue.LateAfter;
+
+    private sealed record TimingStats(int Days, int Early, int InTime, int OutOfTime, int Missed, PrayerName? WorstPrayer)
+    {
+        public int Total => Early + InTime + OutOfTime + Missed;
+
+        public int InTimePercent => Total == 0 ? 0 : (Early + InTime) * 100 / Total;
+    }
     private int _streak;
     private string? _error;
 
@@ -102,6 +212,10 @@
         _error = day.IsFailed ? day.Message : null;
 
         var today = Clock.Today;
+        _sunnah = await Sunnah.GetDayAsync(today);
+        _sunnahStats = await Sunnah.GetStatsAsync(today.AddDays(-29), today);
+        _timing = await LoadTimingAsync(today);
+
         _streak = _day?.PrayedCount == 5
             ? await Reports.GetPrayerStreakAsync(today)
             : await Reports.GetPrayerStreakAsync(today.AddDays(-1));
@@ -109,9 +223,85 @@
 
     private async Task MarkAsync(PrayerName prayer)
     {
+        _asking = null;
         var result = await Prayers.MarkAsPrayedAsync(prayer);
         _error = result.IsFailed ? result.Message : null;
     }
+
+    /// <summary>Prayed in its time but marked late: record it a minute before its time ran out.</summary>
+    private async Task MarkInTimeAsync(PrayerStatus prayer)
+    {
+        _asking = null;
+        var result = await Prayers.MarkAsPrayedAsync(prayer.Prayer, Clock.Today, prayer.End!.Value.AddMinutes(-1));
+        _error = result.IsFailed ? result.Message : null;
+    }
+
+    private void AskAsync(PrayerName prayer) => _asking = _asking == prayer ? null : prayer;
+
+    private async Task ToggleSunnahAsync(SunnahPrayer sunnah)
+    {
+        await Sunnah.ToggleAsync(Clock.Today, sunnah);
+        await LoadAsync();
+    }
+
+    /// <summary>The last 30 days, counted from the first day anything was marked (days before the app was used don't count as missed).</summary>
+    private async Task<TimingStats?> LoadTimingAsync(DateOnly today)
+    {
+        var days = new List<PrayerDayOverview>();
+        for (var d = today.AddDays(-29); d <= today; d = d.AddDays(1))
+        {
+            var day = d == today && _day is not null ? Sijil.Core.Results.SijilResult.Success(_day) : await Prayers.GetDayAsync(d);
+            if (day.IsSucceeded)
+                days.Add(day.Value!);
+        }
+
+        var first = days.FindIndex(d => d.PrayedCount > 0);
+        if (first < 0)
+            return null;
+
+        var statuses = days.Skip(first).SelectMany(d => d.Prayers).Select(p => (p.Prayer, Timing: p.Timing(LateAfter, Clock.Now))).ToList();
+        var worst = statuses.Where(s => s.Timing is PrayerTiming.OutOfTime or PrayerTiming.Missed)
+            .GroupBy(s => s.Prayer).OrderByDescending(g => g.Count()).Select(g => (PrayerName?)g.Key).FirstOrDefault();
+
+        return new TimingStats(
+            days.Count - first,
+            statuses.Count(s => s.Timing == PrayerTiming.Early),
+            statuses.Count(s => s.Timing == PrayerTiming.InTime),
+            statuses.Count(s => s.Timing == PrayerTiming.OutOfTime),
+            statuses.Count(s => s.Timing == PrayerTiming.Missed),
+            worst);
+    }
+
+    private static string Label(PrayerTiming timing) => timing switch
+    {
+        PrayerTiming.Early => "بأول الوقت",
+        PrayerTiming.InTime => "بالوقت",
+        PrayerTiming.OutOfTime => "بعد الوقت",
+        _ => "تمت",
+    };
+
+    private static string Chip(PrayerTiming timing) => timing switch
+    {
+        PrayerTiming.Early => "ok",
+        PrayerTiming.InTime => "pending",
+        _ => "out",
+    };
+
+    private static string Dot(PrayerTiming timing, bool started) => timing switch
+    {
+        PrayerTiming.Early or PrayerTiming.InTime => "ok",
+        PrayerTiming.OutOfTime or PrayerTiming.Missed => "out",
+        _ => started ? "pending" : "",
+    };
+
+    private static string Rakahs(SunnahPrayer sunnah) => sunnah.Rakahs() switch
+    {
+        1 => "وتر",
+        4 => "٤ ركعات",
+        _ => "ركعتين",
+    };
+
+    private static int Pct(int part, int whole) => whole == 0 ? 0 : part * 100 / whole;
 
     private async Task UnmarkAsync(PrayerName prayer) => await Prayers.UnmarkAsync(prayer);
 

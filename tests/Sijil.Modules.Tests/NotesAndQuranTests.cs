@@ -188,3 +188,56 @@ public class WirdTests
     public void KhatmaPlan_ShouldComputeDaysToFinish()
         => Assert.Equal(151, new KhatmaPlan(4, 1, new DateOnly(2026, 12, 1)).DaysToFinish(1));
 }
+
+public class KhatmaHistoryTests
+{
+    private static readonly DateTimeOffset Now = FakeDateTimeProvider.At(2026, 12, 19, 15, 40);
+
+    private static AyahText Ayah(int surah, int ayah, int page) => new(new AyahRef(surah, ayah), "…", null, page, 1);
+
+    [Fact]
+    public async Task GetKhatmasAsync_Should_RecordWhenEachKhatmaStartedAndFinished()
+    {
+        // Arrange
+        var (services, clock) = ModuleHost.Create(Now);
+        var sut = services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(20, 1);
+        await sut.StopAtAsync(Ayah(2, 100, 15), endsPage: false);
+        clock.Advance(TimeSpan.FromDays(3));
+        await sut.PlanAsync(30, 14);
+        clock.Advance(TimeSpan.FromDays(10));
+        await sut.StopAtAsync(Ayah(114, 6, 604), endsPage: true);
+        clock.Advance(TimeSpan.FromDays(1));
+        await sut.PlanAsync(10, 1);
+        await sut.StopAtAsync(Ayah(2, 20, 4), endsPage: false);
+
+        // Act
+        var khatmas = await sut.GetKhatmasAsync();
+
+        // Assert
+        Assert.Equal(2, khatmas.Count);
+        var first = khatmas[1];
+        Assert.Equal(new DateOnly(2026, 12, 19), first.StartedOn);
+        Assert.Equal(new DateOnly(2027, 1, 1), first.FinishedOn);
+        Assert.Equal(14, first.Days);
+        Assert.False(khatmas[0].IsFinished);
+        Assert.Equal(new DateOnly(2027, 1, 2), khatmas[0].StartedOn);
+    }
+}
+
+public class NoteArchiveTests
+{
+    [Fact]
+    public async Task RestoreAsync_Should_BringAnArchivedNoteBack()
+    {
+        var sut = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 15, 40)).Services.GetRequiredService<INotesService>();
+        var note = (await sut.CaptureAsync("فكرة", "")).Value!;
+        await sut.ArchiveAsync(note.Id);
+
+        Assert.Single(await sut.GetArchivedAsync());
+        await sut.RestoreAsync(note.Id);
+
+        Assert.Empty(await sut.GetArchivedAsync());
+        Assert.Single(await sut.GetAsync());
+    }
+}

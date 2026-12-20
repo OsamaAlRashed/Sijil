@@ -7,7 +7,23 @@ namespace Sijil.Prayer.Models;
 /// </summary>
 public sealed record PrayerStatus(PrayerName Prayer, DateTimeOffset Adhan, DateTimeOffset? PrayedAt)
 {
+    /// <summary>When its time runs out: sunrise for Fajr, Asr for Dhuhr, Maghrib for Asr, Isha for Maghrib, midnight for Isha.</summary>
+    public DateTimeOffset? End { get; init; }
+
     public bool IsPrayed => PrayedAt is not null;
+
+    /// <summary>Prayed after its time had run out (قضاء): Fajr after sunrise, Isha after midnight, and so on.</summary>
+    public bool IsOutOfTime => PrayedAt is { } at && End is { } end && at >= end;
+
+    /// <summary>Not prayed, and its time has run out.</summary>
+    public bool IsMissed(DateTimeOffset now) => !IsPrayed && End is { } end && now >= end;
+
+    /// <summary>On time, late in its time, or after it, for the screens and reports.</summary>
+    public PrayerTiming Timing(TimeSpan lateAfter, DateTimeOffset now)
+        => PrayedAt is null ? (IsMissed(now) ? PrayerTiming.Missed : PrayerTiming.NotYet)
+           : IsOutOfTime ? PrayerTiming.OutOfTime
+           : IsLate(lateAfter) ? PrayerTiming.InTime
+           : PrayerTiming.Early;
 
     /// <summary>How long after the adhan it was prayed.</summary>
     public TimeSpan? Delay => PrayedAt - Adhan;
@@ -31,4 +47,23 @@ public sealed record PrayerDayOverview(PrayerDay Times, IReadOnlyList<PrayerStat
     /// <summary>The next prayer that hasn't started yet.</summary>
     public PrayerStatus? Next(DateTimeOffset now)
         => Prayers.FirstOrDefault(p => p.Adhan > now);
+}
+
+/// <summary>When a prayer was prayed, relative to its time.</summary>
+public enum PrayerTiming
+{
+    /// <summary>Its time hasn't run out and it isn't prayed yet.</summary>
+    NotYet,
+
+    /// <summary>Early in its time (within the "late after" setting).</summary>
+    Early,
+
+    /// <summary>Within its time, but not early.</summary>
+    InTime,
+
+    /// <summary>After its time ran out (قضاء).</summary>
+    OutOfTime,
+
+    /// <summary>Its time ran out and it isn't marked.</summary>
+    Missed,
 }

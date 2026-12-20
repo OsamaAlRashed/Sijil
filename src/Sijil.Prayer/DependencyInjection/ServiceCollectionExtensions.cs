@@ -34,6 +34,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IReminderPlanner, ReminderPlanner>();
         services.TryAddSingleton<IReminderScheduler, NoOpReminderScheduler>();
         services.TryAddSingleton<IPrayerService, PrayerService>();
+        services.TryAddSingleton<ISunnahService, SunnahService>();
 
         return services;
     }

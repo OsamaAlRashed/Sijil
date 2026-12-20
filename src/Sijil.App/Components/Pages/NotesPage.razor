@@ -19,7 +19,27 @@
     {
         <button class="filter" aria-pressed="@(_tag == tag ? "true" : "false")" @onclick="() => _tag = tag">#@tag</button>
     }
+    @if (_archived.Count > 0)
+    {
+        <button class="filter" aria-pressed="@(_tag == ArchiveFilter ? "true" : "false")" @onclick="() => _tag = ArchiveFilter">الأرشيف (@_archived.Count)</button>
+    }
 </div>
+
+@if (_tag == ArchiveFilter)
+{
+    <p class="small muted">الملاحظات المؤرشفة. «رجّعها» بترجّعها للملاحظات.</p>
+    @foreach (var note in _archived.Where(Matches))
+    {
+        var n = note;
+        <div class="card" style="gap: 6px; opacity: 0.85">
+            <div class="row between">
+                <strong>@n.Title</strong>
+                <button class="link-btn small" @onclick="() => RestoreAsync(n)">رجّعها</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(n.Body)) { <p class="small muted" style="margin: 0">@Preview(n.Body)</p> }
+        </div>
+    }
+}
 
 @if (_notes.Count(n => n.IsInInbox) is > 0 and var inbox)
 {
@@ -62,6 +82,21 @@
 
 @code {
     private const string InboxFilter = "\u0000inbox";
+    private const string ArchiveFilter = "\u0000archive";
+
+    private IReadOnlyList<Note> _archived = [];
+
+    private bool Matches(Note n) => _query.Length == 0
+        || n.Title.Contains(_query, StringComparison.CurrentCultureIgnoreCase)
+        || n.Body.Contains(_query, StringComparison.CurrentCultureIgnoreCase);
+
+    private async Task RestoreAsync(Note note)
+    {
+        await Notes.RestoreAsync(note.Id);
+        await LoadAsync();
+        if (_archived.Count == 0)
+            _tag = null;
+    }
 
     private IReadOnlyList<Note> _notes = [];
     private IReadOnlyList<string> _tags = [];
@@ -69,10 +104,9 @@
     private string _query = "";
 
     private IEnumerable<Note> Visible => _notes
+        .Where(_ => _tag != ArchiveFilter)
         .Where(n => _tag is null || (_tag == InboxFilter ? n.IsInInbox : n.Tags.Contains(_tag)))
-        .Where(n => _query.Length == 0
-            || n.Title.Contains(_query, StringComparison.CurrentCultureIgnoreCase)
-            || n.Body.Contains(_query, StringComparison.CurrentCultureIgnoreCase));
+        .Where(Matches);
 
     protected override async Task OnInitializedAsync()
     {
@@ -83,6 +117,7 @@
     private async Task LoadAsync()
     {
         _notes = await Notes.GetAsync();
+        _archived = await Notes.GetArchivedAsync();
         _tags = _notes.SelectMany(n => n.Tags).GroupBy(t => t).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(12).ToList();
     }
 

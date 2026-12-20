@@ -39,13 +39,13 @@
             @foreach (var p in day.Prayers.Prayers)
             {
                 var late = p.IsLate(PrayerOptions.CurrentValue.LateAfter);
-                <div class="tile" style="align-items: center; padding: 10px 4px; @(late ? "border-color: var(--amber-line)" : "")">
+                <div class="tile" style="align-items: center; padding: 10px 4px; @(p.IsOutOfTime ? "border-color: var(--orange)" : late ? "border-color: var(--amber-line)" : "")">
                     <span class="small">@p.Prayer.ToArabic()</span>
-                    <span class="mono small" dir="ltr" style="color: @(!p.IsPrayed ? "var(--muted)" : late ? "var(--amber)" : "var(--teal)")">@(p.Delay is { } d ? $"+{(int)d.TotalMinutes}" : "—")</span>
+                    <span class="mono small" dir="ltr" style="color: @(!p.IsPrayed ? "var(--muted)" : p.IsOutOfTime ? "var(--orange)" : late ? "var(--amber)" : "var(--teal)")">@(p.IsOutOfTime ? "قضاء" : p.Delay is { } d ? $"+{(int)d.TotalMinutes}" : "—")</span>
                 </div>
             }
         </div>
-        <span class="small muted">الرقم = دقائق بعد الأذان · الأصفر = أكتر من @((int)PrayerOptions.CurrentValue.LateAfter.TotalMinutes) د</span>
+        <span class="small muted">الرقم = دقائق بعد الأذان · الأصفر = أكتر من @((int)PrayerOptions.CurrentValue.LateAfter.TotalMinutes) د · البرتقالي = بعد ما طلع الوقت</span>
     </section>
 
     <div class="grid-2">
@@ -89,7 +89,7 @@
                     @foreach (var r in _week)
                     {
                         var s = r.Prayers[prayer];
-                        <div class="cell @(!s.IsPrayed ? "" : s.IsLate(PrayerOptions.CurrentValue.LateAfter) ? "late" : "ok")"></div>
+                        <div class="cell @(s.IsOutOfTime ? "out" : s.IsMissed(Clock.Now) && r.Prayers.PrayedCount > 0 ? "missed" : !s.IsPrayed ? "" : s.IsLate(PrayerOptions.CurrentValue.LateAfter) ? "late" : "ok")"></div>
                     }
                 </div>
             }
@@ -120,9 +120,11 @@
 {
     var prayed = _month.Sum(r => r.Prayers.PrayedCount);
     var onTime = _month.Sum(r => r.PrayersOnTime);
+    var outOfTime = _month.Sum(r => r.Prayers.Prayers.Count(p => p.IsOutOfTime));
     var delays = _month.SelectMany(r => r.Prayers.Prayers).Where(p => p.Delay is not null).Select(p => p.Delay!.Value.TotalMinutes).ToList();
-    <div class="grid-3">
+    <div class="grid-2">
         <div class="tile"><span class="small muted">بوقتها</span><span class="value" style="font-size: 18px; color: var(--teal)">@(prayed == 0 ? 0 : onTime * 100 / prayed)%</span></div>
+        <div class="tile"><span class="small muted">بعد الوقت</span><span class="value" style="font-size: 18px; color: var(--orange)">@outOfTime</span></div>
         <div class="tile"><span class="small muted">متوسط التأخير</span><span class="value" style="font-size: 18px">@(delays.Count == 0 ? 0 : (int)delays.Average()) د</span></div>
         <div class="tile"><span class="small muted">أطول سلسلة</span><span class="value" style="font-size: 18px; color: var(--amber)">@LongestStreak() يوم</span></div>
     </div>
@@ -211,8 +213,10 @@
     private string Summary(DailyReport day)
     {
         var late = day.Prayers.Prayers.Where(p => p.IsLate(PrayerOptions.CurrentValue.LateAfter)).Select(p => p.Prayer.ToArabic()).ToList();
+        var outOfTime = day.Prayers.Prayers.Where(p => p.IsOutOfTime).Select(p => p.Prayer.ToArabic()).ToList();
         var prayers = day.Prayers.PrayedCount switch
         {
+            5 when outOfTime.Count > 0 => $"كل الصلوات تأشّرت، بس {string.Join(" و", outOfTime)} طلعت من وقتها",
             5 when late.Count == 0 => "كل الصلوات بوقتها",
             5 => $"كل الصلوات تأشّرت، و{string.Join(" و", late)} تأخرت شوي",
             var n => $"{n} من 5 صلوات لحد هلأ",

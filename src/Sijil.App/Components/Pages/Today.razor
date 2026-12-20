@@ -49,7 +49,7 @@
                         <span class="muted small">الصلاة الحالية</span>
                         @if (current.IsPrayed)
                         {
-                            <span class="chip ok">تمت · @current.PrayedAt!.Value.ToString("HH:mm")</span>
+                            <span class="chip @(current.IsOutOfTime ? "out" : "ok")">@(current.IsOutOfTime ? "بعد الوقت" : "تمت") · @current.PrayedAt!.Value.ToString("HH:mm")</span>
                         }
                         else
                         {
@@ -60,6 +60,11 @@
                         <span class="prayer-name">@current.Prayer.ToArabic()</span>
                         <span class="mono muted">@current.Adhan.ToString("HH:mm")</span>
                     </div>
+                    @if (!current.IsPrayed && current.End is { } end)
+                    {
+                        var left = (int)Math.Ceiling((end - Clock.Now).TotalMinutes);
+                        <p class="small @(left <= 45 ? "" : "text-2")" style="margin: 0; @(left <= 45 ? "color: var(--amber)" : "")">وقتها لحد <span class="mono">@end.ToString("HH:mm")</span>@(left <= 45 ? $" · باقي {left} دقيقة" : "")</p>
+                    }
                     @if (!current.IsPrayed)
                     {
                         <div class="row">
@@ -96,7 +101,7 @@
                         <div class="segments">
                             @foreach (var p in _day.Prayers)
                             {
-                                <span class="@(p.IsPrayed ? "ok" : p.Adhan <= Clock.Now ? "pending" : "")"></span>
+                                <span class="@(p.IsOutOfTime || p.IsMissed(Clock.Now) ? "out" : p.IsPrayed ? "ok" : p.Adhan <= Clock.Now ? "pending" : "")"></span>
                             }
                         </div>
                     </a>
@@ -269,7 +274,7 @@
 
         _log = events.Select(EventDescriber.Describe).OfType<LogLine>().Concat(upcoming).OrderBy(l => l.At).ToList();
 
-        var prayerPoints = _day.Prayers.Where(p => p.IsPrayed).Sum(p => p.IsLate(TimeSpan.FromMinutes(20)) ? 9 : 14);
+        var prayerPoints = _day.Prayers.Where(p => p.IsPrayed).Sum(p => p.IsOutOfTime ? 4 : p.IsLate(TimeSpan.FromMinutes(20)) ? 9 : 14);
         var wirdPoints = _wird is null ? 0 : (int)Math.Round(30.0 * Math.Min(1, _wird.PagesReadToday / (double)_wird.Plan.PagesPerDay));
         _score = prayerPoints + wirdPoints;
     }

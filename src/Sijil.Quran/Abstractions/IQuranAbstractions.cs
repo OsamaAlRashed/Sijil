@@ -22,6 +22,9 @@ public interface IWirdService
     /// </summary>
     Task<SijilResult<WirdMark>> StopAtAsync(AyahText ayah, bool endsPage, CancellationToken cancellationToken = default);
 
+    /// <summary>Every khatma, newest first: when each started and when it was finished (or where it stands).</summary>
+    Task<IReadOnlyList<Khatma>> GetKhatmasAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Takes back a mark made by mistake.</summary>
     Task<SijilResult<WirdProgress>> UndoAsync(Guid undoId, CancellationToken cancellationToken = default);
 }
