@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject AppSettings Settings
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <div class="shell">
     <nav class="tabs" aria-label="الأقسام">
@@ -27,10 +28,24 @@
 @code {
     private string? _appliedTheme;
 
-    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+    protected override void OnInitialized()
+    {
+        Settings.Changed += OnSettingsChanged;
+        AppLinks.Requested += OpenRequested;
+    }
+
+    /// <summary>A page asked for from outside (the Home Screen widget).</summary>
+    private void OpenRequested() => InvokeAsync(() =>
+    {
+        if (AppLinks.TakePending() is { } route)
+            Navigation.NavigateTo(route);
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+            OpenRequested();
+
         if (_appliedTheme != Settings.Theme)
         {
             _appliedTheme = Settings.Theme;
@@ -40,5 +55,9 @@
 
     private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+    public void Dispose()
+    {
+        Settings.Changed -= OnSettingsChanged;
+        AppLinks.Requested -= OpenRequested;
+    }
 }

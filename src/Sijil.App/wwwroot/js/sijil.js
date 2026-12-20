@@ -68,6 +68,15 @@ window.sijil = {
         try { localStorage.setItem("sijil.theme", theme || ""); } catch { /* storage can be unavailable */ }
     },
 
+    // Focus a text box with the caret at the end, so the keyboard opens ready to type after what's there.
+    focusEnd(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.focus();
+        const end = el.value.length;
+        try { el.setSelectionRange(end, end); } catch { }
+    },
+
     keepAwake: async on => {
         try {
             if (on && "wakeLock" in navigator) window._sijilLock = await navigator.wakeLock.request("screen");

@@ -4,6 +4,7 @@
 @inject IAppNotifications Notifications
 @inject IAgendaService Agenda
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <header class="page-header">
     <h1>شريط الأوامر</h1>
@@ -114,6 +115,27 @@
         _text = e.Value?.ToString() ?? "";
         _preview = _text.Trim().Length == 0 ? null : Commands.Preview(_text);
         _message = null;
+    }
+
+    /// <summary>A word to start with, from the Home Screen widget ("مهمة", "ذكرني").</summary>
+    [SupplyParameterFromQuery(Name = "prefix")] public string? Prefix { get; set; }
+
+    private string? _appliedPrefix;
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(Prefix) && Prefix != _appliedPrefix)
+        {
+            _appliedPrefix = Prefix;
+            Use(Prefix);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Straight to typing: the widget opened this page to add something quickly.
+        if (firstRender)
+            await JS.InvokeVoidAsync("sijil.focusEnd", "cmd");
     }
 
     private void Use(string prefix)

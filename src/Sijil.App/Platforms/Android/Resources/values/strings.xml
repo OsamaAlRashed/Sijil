@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sijil_widget_name">شريط الأوامر</string>
+    <string name="sijil_widget_description">ضيف موعد أو مهمة أو تذكير أو فكرة بلمسة</string>
+    <string name="sijil_widget_hint">موعد، مهمة، فكرة…</string>
+    <string name="sijil_widget_task">مهمة</string>
+    <string name="sijil_widget_reminder">ذكّرني</string>
+</resources>
