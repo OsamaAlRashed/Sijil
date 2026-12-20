@@ -15,6 +15,29 @@ window.sijil = {
         return lo;
     },
 
+    // Fits every [data-fit] box inside root to one shared size (facing pages match, like print).
+    // Same search as fitText, but a size only passes if it fits in every box.
+    fitPages(root, min, max) {
+        if (!root) return 0;
+        const boxes = [...root.querySelectorAll("[data-fit]")];
+        if (boxes.length === 0) return 0;
+        const fits = size => {
+            boxes.forEach(b => b.style.fontSize = size + "px");
+            return boxes.every(b => b.scrollHeight <= b.clientHeight + 1);
+        };
+        if (fits(max)) return max;
+        let lo = min, hi = max;
+        for (let i = 0; i < 14; i++) {
+            const mid = (lo + hi) / 2;
+            if (fits(mid)) lo = mid; else hi = mid;
+        }
+        fits(lo);
+        return lo;
+    },
+
+    // Two facing pages when the screen is wide and landscape (tablet, laptop, phone turned sideways with room).
+    isWide: () => window.innerWidth >= 820 && window.innerWidth > window.innerHeight * 1.15,
+
     // Horizontal swipes on the element call back OnSwipe(+1 | -1); refits on resize call OnResize().
     // +1 is a swipe to the right: in a mushaf the next page lies to the left, so that turns forward.
     watchPage(element, dotnet) {

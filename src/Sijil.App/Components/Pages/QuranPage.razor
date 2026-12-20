@@ -45,11 +45,11 @@
 
     @if (_wholePage)
     {
-        <MushafView Page="_page" Ayat="_ayat" SurahOf="SurahOf"
+        <MushafView Page="_page" SurahOf="SurahOf"
                     OnTurn="d => GoToAsync(_page + d)"
                     OnClose="() => SetPageMode(false)"
-                    CanMarkRead="_page >= progress.NextPage && !_busy"
-                    OnMarkRead="FinishPageAsync" />
+                    CanMarkRead="_page >= progress.NextPage - 1 && !_busy"
+                    OnMarkRead="ReadUntilAsync" />
     }
     else
     {

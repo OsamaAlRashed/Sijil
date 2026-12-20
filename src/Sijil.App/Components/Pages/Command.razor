@@ -73,7 +73,7 @@
 
     <div class="row">
         <button type="submit" class="btn primary" style="flex: 2" disabled="@(_preview is null || !_preview.CanExecute || _busy)">حفظ · Enter</button>
-        <a href="agenda/new" class="btn" style="flex: 1">تفاصيل</a>
+        <a href="@(_preview?.Kind == CommandKind.Reminder ? "reminders" : "agenda/new")" class="btn" style="flex: 1">تفاصيل</a>
     </div>
 
     @if (_message is not null)
@@ -100,6 +100,7 @@
         ("موعد", "موعد جديد", "بكرا 5 مع أحمد"),
         ("ملاحظة:", "ملاحظة سريعة للوارد", "أي نص #تاغ"),
         ("مهمة", "مهمة لليوم", "قبل المغرب"),
+        ("ذكرني", "تذكير متكرر", "بالدوا 3 مرات لمدة 10 أيام"),
         ("ورد", "سجّل قراءة", "لصفحة 52"),
     ];
 
