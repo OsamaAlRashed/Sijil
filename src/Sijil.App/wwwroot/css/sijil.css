@@ -45,8 +45,18 @@
     color-scheme: dark;
 }
 
+/* Light: chosen in Settings (data-theme="light"), or the system's choice when the setting is "تلقائي". */
+:root[data-theme="light"] {
+        --ink: #F6F3EC; --surface: #FFFFFF; --surface-2: #EFEAE1; --line: #E2DCD0; --line-strong: #D6CFC2;
+        --divider: #ECE6DB; --nav: #FBF9F5; --text: #1B2226; --text-2: #4A5458; --muted: #5E6A6E; --faint: #B8C0C3;
+        --teal: #177560; --teal-2: #1F8F72; --teal-soft: #DCEFE8; --amber: #8A5806; --amber-soft: #F7EBD3; --amber-line: #E2C98F;
+        --orange: #B4532A; --orange-soft: #F8E2D6; --purple: #6E3F8E; --purple-soft: #EFE5F5; --blue: #2F64A8; --blue-soft: #E1EAF6;
+        --on-accent: #F6F3EC;
+        color-scheme: light;
+}
+
 @media (prefers-color-scheme: light) {
-    :root {
+    :root:not([data-theme="dark"]) {
         --ink: #F6F3EC; --surface: #FFFFFF; --surface-2: #EFEAE1; --line: #E2DCD0; --line-strong: #D6CFC2;
         --divider: #ECE6DB; --nav: #FBF9F5; --text: #1B2226; --text-2: #4A5458; --muted: #5E6A6E; --faint: #B8C0C3;
         --teal: #177560; --teal-2: #1F8F72; --teal-soft: #DCEFE8; --amber: #8A5806; --amber-soft: #F7EBD3; --amber-line: #E2C98F;
@@ -254,5 +264,5 @@ textarea.input { resize: vertical; line-height: 1.7; }
 .ayah-end { all: unset; cursor: pointer; color: var(--purple); font-family: var(--quran); padding: 0 0.15em; font-size: 0.9em; }
 .btn.small-btn { height: 36px; padding: 0 16px; font-size: 14px; }
 .sheet-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 41; }
-.sheet { position: fixed; inset: auto 0 0 0; z-index: 42; max-height: 55vh; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--line-strong);
+.bottom-sheet { position: fixed; inset: auto 0 0 0; z-index: 42; max-height: 55vh; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--line-strong);
     border-radius: 20px 20px 0 0; padding: 18px 20px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }

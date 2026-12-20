@@ -58,6 +58,17 @@ public interface IGoogleAuth
     /// </summary>
     bool UsesClientCredentials => true;
 
+    /// <summary>
+    /// Whether the grant includes <c>drive.readonly</c>, needed to read the request files Claude creates.
+    /// It's asked for only when the user turns Claude requests on: it's a restricted scope, so Google shows an
+    /// "unverified app" screen for it, and everyone else signs in with <c>drive.file</c> alone and sees no warning.
+    /// </summary>
+    bool CanReadRequests => false;
+
+    /// <summary>Asks Google for <c>drive.readonly</c> on top of the current grant (a consent screen).</summary>
+    Task<SijilResult<bool>> RequestReadAccessAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(SijilResult.Failed<bool>("قراءة طلبات Claude مو مدعومة هون."));
+
     Task InitializeAsync();
 
     Task<SijilResult<string>> SignInAsync(CancellationToken cancellationToken = default);
@@ -70,7 +81,7 @@ public interface IGoogleAuth
 /// <summary>
 /// OAuth 2.0 for installed apps with PKCE and a loopback redirect (RFC 8252):
 /// the browser sends the code back to a one-shot listener on 127.0.0.1. Works the same on Windows, Mac and Android.
-/// Scopes: <c>drive.file</c> to write Sijil's own files, and <c>drive.readonly</c> to read the request files Claude creates.
+/// Scopes: <c>drive.file</c> to write Sijil's own files; <c>drive.readonly</c> only once the user turns Claude requests on.
 /// </summary>
 public sealed class GoogleAuth(
     HttpClient http,
@@ -81,7 +92,7 @@ public sealed class GoogleAuth(
 {
     public const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
     public const string DriveReadOnlyScope = "https://www.googleapis.com/auth/drive.readonly";
-    public const string Scopes = $"{DriveFileScope} {DriveReadOnlyScope} openid email";
+    public const string BaseScopes = $"{DriveFileScope} openid email";
 
     private const string AuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
@@ -89,11 +100,13 @@ public sealed class GoogleAuth(
 
     private const string RefreshTokenKey = "google.refresh_token";
     private const string EmailKey = "google.email";
+    private const string ScopesKey = "google.scopes";
 
     private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _refreshing = new(1, 1);
     private string? _refreshToken;
+    private string _grantedScopes = string.Empty;
     private string? _accessToken;
     private DateTimeOffset _accessTokenExpires;
 
@@ -104,14 +117,33 @@ public sealed class GoogleAuth(
     public string? AccountEmail { get; private set; }
 
     /// <inheritdoc/>
+    public bool CanReadRequests => _refreshToken is not null && _grantedScopes.Contains(DriveReadOnlyScope, StringComparison.Ordinal);
+
+    /// <inheritdoc/>
     public async Task InitializeAsync()
     {
         _refreshToken = await store.GetAsync(RefreshTokenKey);
         AccountEmail = await store.GetAsync(EmailKey);
+        _grantedScopes = await store.GetAsync(ScopesKey) ?? string.Empty;
     }
 
     /// <inheritdoc/>
-    public async Task<SijilResult<string>> SignInAsync(CancellationToken cancellationToken = default)
+    public Task<SijilResult<string>> SignInAsync(CancellationToken cancellationToken = default)
+        => AuthorizeAsync(CanReadRequests ? $"{BaseScopes} {DriveReadOnlyScope}" : BaseScopes, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<SijilResult<bool>> RequestReadAccessAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await AuthorizeAsync($"{BaseScopes} {DriveReadOnlyScope}", cancellationToken);
+        if (result.IsFailed)
+            return SijilResult.Failed<bool>(result.Message);
+
+        return CanReadRequests
+            ? true
+            : SijilResult.Failed<bool>("ما انعطى إذن القراءة. لازم تأشّر عليه بصفحة Google.");
+    }
+
+    private async Task<SijilResult<string>> AuthorizeAsync(string scopes, CancellationToken cancellationToken)
     {
         var client = options.CurrentValue;
         if (!client.IsConfigured)
@@ -128,7 +160,8 @@ public sealed class GoogleAuth(
         query["client_id"] = client.ClientId;
         query["redirect_uri"] = redirectUri;
         query["response_type"] = "code";
-        query["scope"] = Scopes;
+        query["scope"] = scopes;
+        query["include_granted_scopes"] = "true";
         query["code_challenge"] = Pkce.Challenge(verifier);
         query["code_challenge_method"] = "S256";
         query["state"] = state;
@@ -180,6 +213,9 @@ public sealed class GoogleAuth(
 
         AccountEmail = tokens.Value.Email ?? string.Empty;
         await store.SetAsync(EmailKey, AccountEmail);
+
+        _grantedScopes = tokens.Value.Scope ?? scopes;
+        await store.SetAsync(ScopesKey, _grantedScopes);
 
         return AccountEmail;
     }
@@ -249,8 +285,10 @@ public sealed class GoogleAuth(
     {
         _refreshToken = _accessToken = null;
         AccountEmail = null;
+        _grantedScopes = string.Empty;
         store.Remove(RefreshTokenKey);
         store.Remove(EmailKey);
+        store.Remove(ScopesKey);
 
         return Task.CompletedTask;
     }
@@ -302,7 +340,7 @@ public sealed class GoogleAuth(
             .ToDictionary(k => k!, k => parameters[k]!);
     }
 
-    internal sealed record TokenResponse(string AccessToken, int ExpiresIn, string? RefreshToken, string? Email)
+    internal sealed record TokenResponse(string AccessToken, int ExpiresIn, string? RefreshToken, string? Email, string? Scope = null)
     {
         public static SijilResult<TokenResponse> Parse(string json)
         {
@@ -318,7 +356,8 @@ public sealed class GoogleAuth(
                 accessToken.GetString()!,
                 root.TryGetProperty("expires_in", out var expires) ? expires.GetInt32() : 3600,
                 root.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : null,
-                email);
+                email,
+                root.TryGetProperty("scope", out var scope) ? scope.GetString() : null);
         }
 
         /// <summary>Reads the email claim for display only. The token came straight from Google over TLS.</summary>

@@ -66,9 +66,9 @@ public sealed class AppSettings(
 
     public string SyncFolder { get => store.Get("sync.folder", string.Empty); set => store.Set("sync.folder", value.Trim()); }
 
-    public string GoogleClientId { get => store.Get("google.client_id", string.Empty); set => store.Set("google.client_id", value.Trim()); }
+    public string GoogleClientId { get => store.Get("google.client_id", string.Empty) is { Length: > 0 } id ? id : BuiltIn("SijilGoogleClientId"); set => store.Set("google.client_id", value.Trim()); }
 
-    public string GoogleClientSecret { get => store.Get("google.client_secret", string.Empty); set => store.Set("google.client_secret", value.Trim()); }
+    public string GoogleClientSecret { get => store.Get("google.client_secret", string.Empty) is { Length: > 0 } secret ? secret : BuiltIn("SijilGoogleClientSecret"); set => store.Set("google.client_secret", value.Trim()); }
 
     public bool ClaudeSummary { get => Bool("claude.summary", true); set => Set("claude.summary", value); }
 
@@ -78,7 +78,10 @@ public sealed class AppSettings(
 
     public bool ClaudeSummaryNotes { get => Bool("claude.notes", true); set => Set("claude.notes", value); }
 
-    public bool ClaudeInbox { get => Bool("claude.inbox", true); set => Set("claude.inbox", value); }
+    public bool ClaudeInbox { get => Bool("claude.inbox", false); set => Set("claude.inbox", value); }
+
+    /// <summary>"light", "dark", or empty to follow the system.</summary>
+    public string Theme { get => store.Get("ui.theme", string.Empty); set => store.Set("ui.theme", value); }
 
     /// <summary>Whether the Quran opens as a full mushaf page or ayah by ayah with tafsir.</summary>
     public bool QuranPageMode { get => Bool("quran.pageMode", false); set => Set("quran.pageMode", value); }
@@ -86,6 +89,18 @@ public sealed class AppSettings(
     #endregion
 
     /// <summary>Applies the saved values to the modules' options. Call after changing settings.</summary>
+    /// <summary>
+    /// True when the build carries a Google client (desktop builds made with SijilGoogleClientId), so nobody types one.
+    /// A desktop client's secret isn't confidential: Google documents installed-app secrets as safe to ship.
+    /// </summary>
+    public static bool HasBuiltInGoogleClient => BuiltIn("SijilGoogleClientId").Length > 0;
+
+    private static string BuiltIn(string key)
+        => typeof(AppSettings).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == key)?.Value ?? string.Empty;
+
     public void Apply()
     {
         prayerCache.TryRemove(Options.DefaultName);

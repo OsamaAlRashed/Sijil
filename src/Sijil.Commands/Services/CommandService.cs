@@ -1,5 +1,6 @@
 using Sijil.Agenda.Abstractions;
 using Sijil.Agenda.Models;
+using Sijil.Agenda.Reminders;
 using Sijil.Agenda.Services;
 using Sijil.Agenda.Tasks;
 using Sijil.Commands.Models;
@@ -29,6 +30,7 @@ public interface ICommandService
 public sealed class CommandService(
     IAgendaService agenda,
     ITaskService tasks,
+    IReminderService reminders,
     INotesService notes,
     IWirdService wird,
     IPrayerTimesProvider prayerTimes,
@@ -69,6 +71,12 @@ public sealed class CommandService(
             case CommandKind.Task:
                 var added = await tasks.AddAsync(command.Title, command.Date, command.Due, cancellationToken);
                 return added.Map(t => new CommandOutcome(command, t.Id));
+
+            case CommandKind.Reminder:
+                var created = await reminders.CreateAsync(
+                    new ReminderRequest(command.Title, command.Times, command.Date ?? dateTimeProvider.Today, command.Days),
+                    cancellationToken);
+                return created.Map(r => new CommandOutcome(command, r.Id));
 
             case CommandKind.Wird:
                 var progress = await wird.GetProgressAsync(dateTimeProvider.Today, cancellationToken);

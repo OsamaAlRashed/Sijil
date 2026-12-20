@@ -41,7 +41,7 @@
     @if (_tafsir is { } shown)
     {
         <div class="sheet-backdrop" @onclick="() => { _tafsir = null; _selected = null; }"></div>
-        <section class="sheet" aria-live="polite">
+        <section class="bottom-sheet" aria-live="polite">
             <div class="row between small">
                 <span style="color: var(--purple); font-weight: 600">@SurahOf(shown.Ref.Surah) · @shown.Ref.Ayah</span>
                 <a class="row" style="gap: 6px; color: var(--purple)" href="notes/new?ayah=@shown.Ref.Surah:@shown.Ref.Ayah"><span style="width: 16px"><Icon Name="pen" /></span>تأمّل</a>

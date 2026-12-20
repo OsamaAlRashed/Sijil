@@ -105,6 +105,10 @@ public sealed class GoogleDriveSyncTarget(
     /// </summary>
     public async Task<IReadOnlyList<RequestFile>> ListRequestsAsync(CancellationToken cancellationToken = default)
     {
+        // Without drive.readonly, Drive only shows Sijil its own files: there'd be nothing to find.
+        if (!auth.CanReadRequests)
+            return [];
+
         var query = $"name contains '{SyncPaths.RequestFilePrefix}' and trashed = false and mimeType != '{FolderMimeType}'";
         var files = new List<RequestFile>();
 

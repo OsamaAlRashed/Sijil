@@ -93,14 +93,23 @@ Google ما بيسمح لأي تطبيق يوصل للدرايف إلا إذا �
 1. افتح [Google Cloud Console](https://console.cloud.google.com) واعمل مشروع اسمو `Sijil`.
 2. **APIs & Services › Library**: فعّل **Google Drive API**.
 3. **OAuth consent screen** (أو Google Auth Platform › Branding/Audience/Data access): نوع External، اسم التطبيق سِجِل، إيميلك.
-   الـ scopes: `drive.file` و`drive.readonly` و`email`. بعدين **Publish app**.
-   `drive.readonly` (مشان يقرأ طلبات Claude) بيخلّي Google يطلّعلك مرة وحدة «التطبيق غير موثّق»: اضغط Advanced › Continue.
+   الـ scopes: `drive.file` و`email`، وضيف `drive.readonly` كمان. بعدين **Publish app**.
+   - `drive.file` مو حساس: أي حدا بينزّل التطبيق بيسجّل دخول بحسابو بدون أي تحذير وبدون حد لعدد المستخدمين.
+   - `drive.readonly` بينطلب بس لما حدا يشغّل «نفّذ الطلبات يلي بيبعتها Claude» من الإعدادات. هو scope مقيّد، فبيطلع لهالشخص
+     «التطبيق غير موثّق» مرة وحدة (Advanced › Continue)، وGoogle بيسمح بـ 100 شخص بس يعطوه طول عمر المشروع إلا إذا انعمل تحقق.
 4. **Credentials › Create credentials › OAuth client ID**:
    - **للموبايل**: النوع **Android**، Package name `com.osamaalrashed.sijil`، SHA-1 `29:8D:EE:EB:61:B3:49:05:D3:D6:90:F0:92:88:C6:F1:CA:9A:5B:1A`.
      ما في شي تنسخو للتطبيق: Google بيعرف سِجِل من اسمو وتوقيعو. بالإعدادات اضغط «سجّل دخول بـ Google» وبيطلعلك اختيار الحساب.
-   - **للابتوب (Windows/Mac)**: النوع **Desktop app**، وانسخ الـ Client ID والـ Secret لإعدادات سِجِل.
+   - **للابتوب (Windows/Mac)**: النوع **Desktop app**. ابني التطبيق بـ `-p:SijilGoogleClientId=… -p:SijilGoogleClientSecret=…`
+     وبيصير مضمّن فيه، فما حدا بيكتب شي. (بدونها، بتنكتب من الإعدادات.)
 
 سِجِل بيكتب بس بفولدر `Sijil` بـ My Drive، وبيقرأ ملفات الطلبات يلي بيعملها Claude.
+
+## التذكيرات المتكررة
+
+دوا 3 مرات باليوم لمدة 10 أيام، فيتامين كل يوم الساعة 9، مي كل ساعتين… من صفحة التذكيرات (الجرس بـ «اليوم») أو من شريط الأوامر:
+`ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام`، `ذكرني بالدوا الساعة 8 و 2 و 8 لمدة أسبوع`، `ذكرني اشرب مي كل ساعتين من بكرا`.
+كل وقت بيرن كإشعار فيه «تم ✓» و«بعد 10 د». الأسبوع الجاي دايماً مجدول، فبيرن حتى لو ما فتحت التطبيق.
 
 ## المزامنة بدون سيرفر
 

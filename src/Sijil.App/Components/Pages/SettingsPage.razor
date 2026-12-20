@@ -15,6 +15,15 @@
 </header>
 
 <section class="col">
+    <h2 class="section-title muted">الشكل</h2>
+    <div class="segmented">
+        <button aria-pressed="@(Settings.Theme == "" ? "true" : "false")" @onclick="() => SetTheme(string.Empty)">تلقائي</button>
+        <button aria-pressed="@(Settings.Theme == "light" ? "true" : "false")" @onclick="() => SetTheme(LightTheme)">فاتح</button>
+        <button aria-pressed="@(Settings.Theme == "dark" ? "true" : "false")" @onclick="() => SetTheme(DarkTheme)">غامق</button>
+    </div>
+</section>
+
+<section class="col">
     <h2 class="section-title" style="color: var(--teal)">الصلاة</h2>
     <div class="card tight" style="gap: 12px">
         <div class="field">
@@ -102,7 +111,7 @@
             }
             else
             {
-                @if (Google.UsesClientCredentials)
+                @if (Google.UsesClientCredentials && !AppSettings.HasBuiltInGoogleClient)
                 {
                     <div class="field"><label for="gid">Client ID</label><input id="gid" class="input mono small" dir="ltr" value="@Settings.GoogleClientId" @onchange="e => Save(() => Settings.GoogleClientId = e.Value?.ToString() ?? string.Empty)" /></div>
                     <div class="field"><label for="gsecret">Client Secret</label><input id="gsecret" class="input mono small" dir="ltr" value="@Settings.GoogleClientSecret" @onchange="e => Save(() => Settings.GoogleClientSecret = e.Value?.ToString() ?? string.Empty)" /></div>
@@ -141,9 +150,16 @@
         <Toggle Label="الصلاة والورد" Value="Settings.ClaudeSummaryPrayer" Changed="v => Save(() => Settings.ClaudeSummaryPrayer = v)" />
         <Toggle Label="الملاحظات المثبّتة بس" Value="Settings.ClaudeSummaryNotes" Changed="v => Save(() => Settings.ClaudeSummaryNotes = v)" />
         <div class="settings-row"><span class="grow">الخزنة</span><span class="small" style="color: var(--orange)">دايماً مستثناة</span></div>
-        <Toggle Label="نفّذ طلبات Claude من inbox.md" Value="Settings.ClaudeInbox" Changed="v => Save(() => Settings.ClaudeInbox = v)" />
+        <Toggle Label="نفّذ الطلبات يلي بيبعتها Claude" Value="Settings.ClaudeInbox" Changed="OnClaudeRequestsChanged" />
     </div>
-    <span class="small muted" style="line-height: 1.6">Duet بيقرأ <span class="mono">Sijil/claude/today.md</span> من Drive، وبيكتب طلباته بـ <span class="mono">Sijil/claude/inbox.md</span>.</span>
+    @if (Settings.ClaudeInbox && Settings.SyncMode == SyncMode.GoogleDrive && Google.HasCredentials && !Google.CanReadRequests)
+    {
+        <div class="card tight soft-teal" style="gap: 8px">
+            <span class="small">مشان سِجِل يشوف ملفات Claude، Google بدو إذن قراءة إضافي. رح يطلعلك «تطبيق غير موثّق» مرة وحدة: اضغط Advanced › Continue.</span>
+            <button class="btn" disabled="@_busy" @onclick="RequestReadAccessAsync">اعطِ الإذن</button>
+        </div>
+    }
+    <span class="small muted" style="line-height: 1.6">Claude بيقرأ <span class="mono">Sijil/claude/today.md</span> من Drive، وبيبعت طلباته كملف جديد اسمو يبلّش بـ <span class="mono">SijilRequest</span>.</span>
 </section>
 
 <section class="col">
@@ -257,6 +273,30 @@
     }
 
     private async Task SignOutAsync() => await Google.SignOutAsync();
+
+    private const string LightTheme = "light";
+    private const string DarkTheme = "dark";
+
+    private void SetTheme(string theme) => Save(() => Settings.Theme = theme);
+
+    private async Task OnClaudeRequestsChanged(bool on)
+    {
+        Save(() => Settings.ClaudeInbox = on);
+
+        if (on && Settings.SyncMode == SyncMode.GoogleDrive && Google.HasCredentials && !Google.CanReadRequests)
+            await RequestReadAccessAsync();
+    }
+
+    private async Task RequestReadAccessAsync()
+    {
+        _busy = true;
+        var result = await Google.RequestReadAccessAsync();
+        _busy = false;
+        _error = result.IsFailed ? result.Message : null;
+
+        if (result.IsSucceeded)
+            await SyncNowAsync();
+    }
 
     private async Task SyncNowAsync()
     {

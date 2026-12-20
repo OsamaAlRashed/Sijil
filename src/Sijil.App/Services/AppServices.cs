@@ -1,4 +1,6 @@
 using Sijil.Agenda.Models;
+using Sijil.Agenda.Reminders;
+using Sijil.Core.Abstractions;
 using Sijil.Sync.Abstractions;
 using Sijil.Sync.GoogleDrive;
 using Sijil.Sync.Targets;
@@ -27,6 +29,44 @@ public interface IAppNotifications
     Task ScheduleAppointmentAsync(Appointment appointment);
 
     Task CancelAppointmentAsync(Guid appointmentId);
+
+    /// <summary>Replaces every scheduled repeating-reminder notification with <paramref name="occurrences"/>.</summary>
+    Task ReplaceRemindersAsync(IReadOnlyList<ReminderOccurrence> occurrences);
+
+    /// <summary>Takes one reminder notification off the screen (it was marked done in the app).</summary>
+    void DismissReminder(ReminderOccurrence occurrence);
+}
+
+/// <summary>
+/// Keeps the next week of repeating reminders scheduled as notifications, so they ring even when the app stays closed.
+/// Called when the app comes forward and after any change on the reminders screen.
+/// </summary>
+public sealed class ReminderNotifier(IReminderService reminders, IAppNotifications notifications, IDateTimeProvider clock)
+{
+    private static readonly TimeSpan Ahead = TimeSpan.FromDays(7);
+    private const int MaxScheduled = 60;
+
+    public async Task RefreshAsync()
+    {
+        if (!notifications.IsSupported)
+            return;
+
+        var now = clock.Now;
+        var upcoming = await reminders.GetUpcomingAsync(now, now + Ahead);
+        await notifications.ReplaceRemindersAsync(upcoming.Take(MaxScheduled).ToList());
+    }
+
+    public async Task<bool> MarkDoneAsync(ReminderOccurrence occurrence)
+    {
+        var result = await reminders.MarkDoneAsync(occurrence.ReminderId, occurrence.Date, occurrence.Time);
+        if (result.IsSucceeded)
+        {
+            notifications.DismissReminder(occurrence);
+            await RefreshAsync();
+        }
+
+        return result.IsSucceeded;
+    }
 }
 
 /// <summary>

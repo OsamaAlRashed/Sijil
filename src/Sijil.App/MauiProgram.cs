@@ -59,6 +59,7 @@ public static class MauiProgram
             .AddSingleton<IAppNotifications>(sp => sp.GetRequiredService<LocalNotifications>())
             .AddSingleton<IAppVersion, MauiAppVersion>()
             .AddSingleton<UpdateChecker>()
+            .AddSingleton<ReminderNotifier>()
             .AddSingleton<AppLifecycle>();
 
 #if ANDROID

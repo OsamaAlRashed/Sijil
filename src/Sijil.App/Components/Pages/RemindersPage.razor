@@ -1,0 +1,220 @@
+@page "/reminders"
+@inject IReminderService Reminders
+@inject ReminderNotifier Notifier
+@inject IAppNotifications Notifications
+@inject IDateTimeProvider Clock
+
+<header class="page-header">
+    <div>
+        <p class="sub">بتتكرر كل يوم، بالأوقات يلي بتحددها</p>
+        <h1>التذكيرات</h1>
+    </div>
+    <button class="icon-btn" aria-label="تذكير جديد" @onclick="() => _adding = !_adding"><Icon Name="@(_adding ? "close" : "plus")" /></button>
+</header>
+
+@if (_adding)
+{
+    <section class="sheet" aria-label="تذكير جديد">
+        <label for="r-title" class="sr-only">شو بدك ذكّرك فيه؟</label>
+        <input id="r-title" class="input big" placeholder="الدوا، فيتامين، اشرب مي…" @bind="_title" />
+
+        <div class="col" style="gap: 8px">
+            <span class="small muted">كم مرة باليوم؟</span>
+            <div class="segmented">
+                @for (var n = 1; n <= 4; n++)
+                {
+                    var count = n;
+                    <button aria-pressed="@(_times.Count == count ? "true" : "false")" @onclick="() => SetCount(count)">@CountName(count)</button>
+                }
+            </div>
+            <div class="row" style="flex-wrap: wrap; gap: 8px">
+                @for (var i = 0; i < _times.Count; i++)
+                {
+                    var index = i;
+                    <input type="time" class="input mono" style="width: 116px" aria-label="الوقت @(index + 1)"
+                           value="@_times[index].ToString("HH:mm")" @onchange="e => SetTime(index, e)" />
+                }
+                <button class="link-btn" @onclick="AddTime">+ وقت</button>
+            </div>
+        </div>
+
+        <div class="col" style="gap: 8px">
+            <span class="small muted">لمدة قديش؟</span>
+            <div class="row" style="flex-wrap: wrap; gap: 8px">
+                @foreach (var (label, days) in Durations)
+                {
+                    <button class="filter" aria-pressed="@(_days == days ? "true" : "false")" @onclick="() => _days = days">@label</button>
+                }
+                <input type="number" min="1" max="366" class="input mono" style="width: 80px" aria-label="عدد الأيام"
+                       value="@_days" @onchange="OnDaysChanged" />
+                <span class="small muted">يوم</span>
+            </div>
+        </div>
+
+        <div class="row">
+            <button class="filter grow" aria-pressed="@(_start == Clock.Today ? "true" : "false")" @onclick="() => _start = Clock.Today">من اليوم</button>
+            <button class="filter grow" aria-pressed="@(_start == Clock.Today.AddDays(1) ? "true" : "false")" @onclick="() => _start = Clock.Today.AddDays(1)">من بكرا</button>
+        </div>
+
+        <span class="small muted">@Summary</span>
+        <button class="btn primary" disabled="@_busy" @onclick="CreateAsync">احفظ التذكير</button>
+        @if (_error is not null) { <p class="error">@_error</p> }
+        <span class="small muted">أو اكتبها بشريط الأوامر: «ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام»</span>
+    </section>
+}
+
+<section class="col">
+    <h2>اليوم</h2>
+    @if (_today.Count == 0)
+    {
+        <p class="card tight small muted">ما في تذكيرات اليوم.</p>
+    }
+    else
+    {
+        <div class="card tight" style="gap: 0">
+            @foreach (var occurrence in _today)
+            {
+                var o = occurrence;
+                var late = !o.IsDone && o.At < Clock.Now;
+                <label class="task @(o.IsDone ? "done" : "")">
+                    <input type="checkbox" checked="@o.IsDone" disabled="@o.IsDone" @onchange="() => DoneAsync(o)" />
+                    <span class="grow">@o.Title</span>
+                    <span class="chip @(o.IsDone ? "ok" : late ? "final" : "")">@o.Time.ToString("HH:mm")</span>
+                </label>
+            }
+        </div>
+    }
+</section>
+
+<section class="col">
+    <h2>شغّالة</h2>
+    @if (_active.Count == 0)
+    {
+        <p class="card tight small muted">ما في تذكيرات متكررة. اضغط + لتضيف واحد.</p>
+    }
+    @foreach (var reminder in _active)
+    {
+        var r = reminder;
+        <div class="card tight">
+            <div class="row between">
+                <strong>@r.Title</strong>
+                <button class="link-btn" style="color: var(--orange)" @onclick="() => StopAsync(r)">وقّف</button>
+            </div>
+            <div class="row" style="flex-wrap: wrap; gap: 6px">
+                @foreach (var time in r.Times)
+                {
+                    <span class="chip">@time.ToString("HH:mm")</span>
+                }
+            </div>
+            @if (r.Days is { } days)
+            {
+                var day = Math.Clamp(r.DayNumber(Clock.Today), 0, days);
+                <div class="row between small">
+                    <span class="muted">@(day <= 0 ? $"بيبلّش {ArabicDate.Format(r.Start)}" : $"اليوم {day} من {days}")</span>
+                    <span class="muted">لآخر @ArabicDate.Format(r.End!.Value)</span>
+                </div>
+                <div class="bar"><span style="width: @(days == 0 ? 0 : day * 100 / days)%"></span></div>
+            }
+            else
+            {
+                <span class="small muted">كل يوم لحتى توقّفو</span>
+            }
+        </div>
+    }
+</section>
+
+@if (!Notifications.IsSupported)
+{
+    <p class="small muted center">التنبيهات بترن عالموبايل.</p>
+}
+
+@code {
+    private static readonly (string Label, int? Days)[] Durations =
+        [("بدون نهاية", null), ("3 أيام", 3), ("أسبوع", 7), ("10 أيام", 10), ("شهر", 30)];
+
+    private IReadOnlyList<ReminderOccurrence> _today = [];
+    private IReadOnlyList<RecurringReminder> _active = [];
+
+    private bool _adding, _busy;
+    private string _title = string.Empty;
+    private List<TimeOnly> _times = [.. ReminderTimes.Spread(3)];
+    private int? _days = 10;
+    private DateOnly _start;
+    private string? _error;
+
+    private string Summary
+        => $"{(_title.Trim().Length == 0 ? "…" : _title.Trim())}: {CountName(_times.Count)} باليوم ({string.Join("، ", _times.Order().Select(t => t.ToString("HH:mm")))})"
+           + (_days is { } d ? $"، لمدة {d} يوم." : "، كل يوم لحتى توقّفو.");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _start = Clock.Today;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _today = await Reminders.GetDayAsync(Clock.Today);
+        _active = await Reminders.GetAllAsync();
+    }
+
+    private static string CountName(int count) => count switch
+    {
+        1 => "مرة",
+        2 => "مرتين",
+        _ => $"{count} مرات",
+    };
+
+    private void SetCount(int count) => _times = [.. ReminderTimes.Spread(count)];
+
+    private void AddTime()
+    {
+        var last = _times.Count == 0 ? new TimeOnly(8, 0) : _times.Max();
+        _times.Add(last.Hour >= 22 ? new TimeOnly(22, 30) : last.AddHours(2));
+    }
+
+    private void SetTime(int index, ChangeEventArgs e)
+    {
+        if (TimeOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var time))
+            _times[index] = time;
+        else if (string.IsNullOrEmpty(e.Value?.ToString()) && _times.Count > 1)
+            _times.RemoveAt(index);
+    }
+
+    private void OnDaysChanged(ChangeEventArgs e)
+        => _days = int.TryParse(e.Value?.ToString(), out var days) && days > 0 ? Math.Min(days, 366) : null;
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        var created = await Reminders.CreateAsync(new ReminderRequest(_title, _times, _start, _days));
+        _busy = false;
+
+        if (created.IsFailed)
+        {
+            _error = created.Message;
+            return;
+        }
+
+        if (Notifications.IsSupported)
+            await Notifications.RequestPermissionAsync();
+
+        await Notifier.RefreshAsync();
+        (_adding, _title, _error) = (false, string.Empty, null);
+        SetCount(3);
+        await LoadAsync();
+    }
+
+    private async Task DoneAsync(ReminderOccurrence occurrence)
+    {
+        await Notifier.MarkDoneAsync(occurrence);
+        await LoadAsync();
+    }
+
+    private async Task StopAsync(RecurringReminder reminder)
+    {
+        await Reminders.StopAsync(reminder.Id);
+        await Notifier.RefreshAsync();
+        await LoadAsync();
+    }
+}

@@ -14,6 +14,7 @@ public sealed class AppLifecycle(
     IPrayerService prayers,
     SyncCoordinator sync,
     IGoogleAuth googleAuth,
+    ReminderNotifier reminderNotifier,
     IDateTimeProvider dateTimeProvider) : IDisposable
 {
     public static readonly TimeSpan SyncInterval = TimeSpan.FromMinutes(5);
@@ -49,6 +50,7 @@ public sealed class AppLifecycle(
         var today = dateTimeProvider.Today;
         await prayers.RefreshRemindersAsync(today);
         await prayers.RefreshRemindersAsync(today.AddDays(1));
+        await reminderNotifier.RefreshAsync();
 
         await SyncNowAsync();
     }

@@ -8,6 +8,7 @@ public enum CommandKind
     Appointment = 2,
     Task = 3,
     Wird = 4,
+    Reminder = 5,
 }
 
 /// <summary>
@@ -38,6 +39,12 @@ public sealed record ParsedCommand
 
     /// <summary>For the wird: read up to this page. Null means "today's portion".</summary>
     public int? ToPage { get; init; }
+
+    /// <summary>For repeating reminders: the times of day.</summary>
+    public IReadOnlyList<TimeOnly> Times { get; init; } = [];
+
+    /// <summary>For repeating reminders: how many days, or null for "until I stop it".</summary>
+    public int? Days { get; init; }
 
     /// <summary>For appointments: prayers that fall inside it.</summary>
     public IReadOnlyList<PrayerConflict> Conflicts { get; init; } = [];

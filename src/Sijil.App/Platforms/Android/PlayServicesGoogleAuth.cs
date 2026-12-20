@@ -17,6 +17,7 @@ namespace Sijil.App.Droid;
 /// Google sign-in on Android through Google Play services: a native account picker and consent sheet, nothing to type.
 /// Google recognizes the app by its package name and signing certificate (an "Android" OAuth client in Google Cloud),
 /// so no Client ID or Secret lives in the app. Play services keeps the grant; each access token is asked for silently.
+/// Sign-in asks for <c>drive.file</c> only; <c>drive.readonly</c> is asked for when the user turns Claude requests on.
 /// </summary>
 internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore store, IDateTimeProvider clock) : IGoogleAuth
 {
@@ -24,6 +25,7 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
 
     private const string AuthorizedKey = "google.android.authorized";
     private const string EmailKey = "google.android.email";
+    private const string ReadRequestsKey = "google.android.readRequests";
 
     private static TaskCompletionSource<(Result Result, Intent? Data)>? s_pendingResolution;
 
@@ -31,6 +33,7 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
     private string? _accessToken;
     private DateTimeOffset _accessTokenExpires;
     private bool _authorized;
+    private bool _readRequests;
 
     public bool HasCredentials => _authorized;
 
@@ -38,16 +41,19 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
 
     public bool UsesClientCredentials => false;
 
+    public bool CanReadRequests => _authorized && _readRequests;
+
     public Task InitializeAsync()
     {
         _authorized = store.Get(AuthorizedKey, string.Empty) == "1";
+        _readRequests = store.Get(ReadRequestsKey, string.Empty) == "1";
         AccountEmail = store.Get(EmailKey, string.Empty) is { Length: > 0 } email ? email : null;
         return Task.CompletedTask;
     }
 
     public async Task<SijilResult<string>> SignInAsync(CancellationToken cancellationToken = default)
     {
-        var token = await AuthorizeAsync(interactive: true, cancellationToken);
+        var token = await AuthorizeAsync(interactive: true, _readRequests, cancellationToken);
         if (token.IsFailed)
             return SijilResult.Failed<string>(token.Message);
 
@@ -68,13 +74,29 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
         if (_accessToken is not null && clock.Now < _accessTokenExpires)
             return _accessToken;
 
-        return await AuthorizeAsync(interactive: false, cancellationToken);
+        return await AuthorizeAsync(interactive: false, _readRequests, cancellationToken);
+    }
+
+    public async Task<SijilResult<bool>> RequestReadAccessAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_authorized)
+            return SijilResult.Failed<bool>("سجّل دخول على Google أول.");
+
+        var token = await AuthorizeAsync(interactive: true, withReadAccess: true, cancellationToken);
+        if (token.IsFailed)
+            return SijilResult.Failed<bool>(token.Message);
+
+        _readRequests = true;
+        store.Set(ReadRequestsKey, "1");
+        return true;
     }
 
     public Task SignOutAsync()
     {
         _authorized = false;
+        _readRequests = false;
         _accessToken = null;
+        store.Set(ReadRequestsKey, string.Empty);
         AccountEmail = null;
         store.Set(AuthorizedKey, string.Empty);
         store.Set(EmailKey, string.Empty);
@@ -90,7 +112,7 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
             s_pendingResolution?.TrySetResult((resultCode, data));
     }
 
-    private async Task<SijilResult<string>> AuthorizeAsync(bool interactive, CancellationToken cancellationToken)
+    private async Task<SijilResult<string>> AuthorizeAsync(bool interactive, bool withReadAccess, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
 
@@ -101,13 +123,13 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
                 ? Identity.GetAuthorizationClient(activity)
                 : Identity.GetAuthorizationClient(global::Android.App.Application.Context);
 
+            // drive.file alone is non-sensitive: no warning. drive.readonly is added only for Claude requests.
+            List<Scope> scopes = [new Scope(GoogleAuth.DriveFileScope), new Scope("email")];
+            if (withReadAccess)
+                scopes.Add(new Scope(GoogleAuth.DriveReadOnlyScope));
+
             var request = AuthorizationRequest.InvokeBuilder()
-                .SetRequestedScopes(
-                [
-                    new Scope(GoogleAuth.DriveFileScope),
-                    new Scope(GoogleAuth.DriveReadOnlyScope),
-                    new Scope("email"),
-                ])
+                .SetRequestedScopes(scopes)
                 .Build();
 
             var result = (await AwaitAsync(client.Authorize(request))).JavaCast<AuthorizationResult>()!;

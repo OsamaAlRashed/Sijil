@@ -1,4 +1,5 @@
 using Sijil.Agenda.Models;
+using Sijil.Agenda.Reminders;
 using Sijil.App.Services;
 using Sijil.Prayer.Abstractions;
 using Sijil.Prayer.Enums;
@@ -17,8 +18,14 @@ namespace Sijil.App.Platform;
 /// Prayer reminders and appointment reminders as real device notifications (Plugin.LocalNotification).
 /// Ids: prayer reminders use <see cref="ScheduledReminder.NotificationId"/>; appointments use 900,000,000+.
 /// </summary>
-internal sealed class LocalNotifications : IReminderScheduler, IAppNotifications
+internal sealed class LocalNotifications(IKeyValueStore store) : IReminderScheduler, IAppNotifications
 {
+    public const string RemindersChannel = "reminders";
+    public const int ActionReminderDone = 102;
+    public const int ActionReminderSnooze = 103;
+    private const string ScheduledRemindersKey = "notifications.reminders";
+    private const string ReminderPrefix = "rem";
+
     public const string PrayerChannel = "prayer";
     public const string PrayerFinalChannel = "prayer_final";
     public const string AgendaChannel = "agenda";
@@ -78,6 +85,41 @@ internal sealed class LocalNotifications : IReminderScheduler, IAppNotifications
         return Task.CompletedTask;
     }
 
+    public Task ReplaceRemindersAsync(IReadOnlyList<ReminderOccurrence> occurrences)
+    {
+        // Cancel what was scheduled last time (ids are kept, since a stopped reminder can't be listed any more).
+        var previous = store.Get(ScheduledRemindersKey, string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(id => int.TryParse(id, out var n) ? n : 0)
+            .Where(id => id != 0)
+            .ToArray();
+
+        if (previous.Length > 0)
+            LocalNotificationCenter.Current.Cancel(previous);
+
+        store.Set(ScheduledRemindersKey, string.Join(',', occurrences.Select(o => o.NotificationId)));
+
+        return Task.WhenAll(occurrences.Select(o => ShowReminderAsync(o, o.At)));
+    }
+
+    public void DismissReminder(ReminderOccurrence occurrence)
+    {
+        LocalNotificationCenter.Current.Cancel(occurrence.NotificationId);
+        LocalNotificationCenter.Current.Clear(occurrence.NotificationId);
+    }
+
+    private static Task ShowReminderAsync(ReminderOccurrence occurrence, DateTimeOffset at, int? id = null)
+        => LocalNotificationCenter.Current.Show(new NotificationRequest
+        {
+            NotificationId = id ?? occurrence.NotificationId,
+            Title = occurrence.Title,
+            Description = $"تذكير الساعة {occurrence.Time:HH:mm}",
+            ReturningData = $"{ReminderPrefix}|{occurrence.ReminderId}|{occurrence.Date:yyyy-MM-dd}|{occurrence.Time:HH:mm}",
+            CategoryType = NotificationCategoryType.Reminder,
+            Schedule = new NotificationRequestSchedule { NotifyTime = at.LocalDateTime },
+            Android = new AndroidOptions { ChannelId = RemindersChannel, Priority = AndroidPriority.High },
+        });
+
     private static Task ShowAsync(ScheduledReminder reminder)
     {
         var (title, description) = Words(reminder);
@@ -123,12 +165,22 @@ internal sealed class LocalNotifications : IReminderScheduler, IAppNotifications
             ],
         });
 
+        builder.AddCategory(new NotificationCategory(NotificationCategoryType.Reminder)
+        {
+            ActionList =
+            [
+                new NotificationAction(ActionReminderDone) { Title = "تم ✓" },
+                new NotificationAction(ActionReminderSnooze) { Title = "بعد 10 د" },
+            ],
+        });
+
 #if ANDROID
         builder.AddAndroid(android =>
         {
             android.AddChannel(new NotificationChannelRequest { Id = PrayerChannel, Name = "تذكيرات الصلاة", Importance = AndroidImportance.Default });
             android.AddChannel(new NotificationChannelRequest { Id = PrayerFinalChannel, Name = "التذكير الأخير", Importance = AndroidImportance.High });
             android.AddChannel(new NotificationChannelRequest { Id = AgendaChannel, Name = "المواعيد", Importance = AndroidImportance.Default });
+            android.AddChannel(new NotificationChannelRequest { Id = RemindersChannel, Name = "التذكيرات المتكررة", Importance = AndroidImportance.High });
         });
 #endif
     }
@@ -138,6 +190,29 @@ internal sealed class LocalNotifications : IReminderScheduler, IAppNotifications
     {
         LocalNotificationCenter.Current.NotificationActionTapped += async e =>
         {
+            if (e.Request?.ReturningData?.Split('|') is [ReminderPrefix, var idText, var dayText, var timeText]
+                && Guid.TryParse(idText, out var reminderId)
+                && DateOnly.TryParse(dayText, out var day)
+                && TimeOnly.TryParse(timeText, out var time))
+            {
+                var reminders = services.GetRequiredService<IReminderService>();
+
+                if (e.ActionId == ActionReminderDone)
+                {
+                    await reminders.MarkDoneAsync(reminderId, day, time);
+                    LocalNotificationCenter.Current.Clear(e.Request.NotificationId);
+                }
+                else if (e.ActionId == ActionReminderSnooze)
+                {
+                    var occurrence = (await reminders.GetDayAsync(day)).FirstOrDefault(o => o.ReminderId == reminderId && o.Time == time);
+                    LocalNotificationCenter.Current.Clear(e.Request.NotificationId);
+                    if (occurrence is not null)
+                        await ShowReminderAsync(occurrence, DateTimeOffset.Now.AddMinutes(10), occurrence.NotificationId + 1);
+                }
+
+                return;
+            }
+
             if (e.Request?.ReturningData?.Split('|') is not [var dateText, var prayerText]
                 || !DateOnly.TryParse(dateText, out var date)
                 || !Enum.TryParse<PrayerName>(prayerText, out var prayer))
@@ -165,6 +240,12 @@ internal sealed class LocalNotifications : IAppNotifications
     public Task ScheduleAppointmentAsync(Appointment appointment) => Task.CompletedTask;
 
     public Task CancelAppointmentAsync(Guid appointmentId) => Task.CompletedTask;
+
+    public Task ReplaceRemindersAsync(IReadOnlyList<ReminderOccurrence> occurrences) => Task.CompletedTask;
+
+    public void DismissReminder(ReminderOccurrence occurrence)
+    {
+    }
 }
 
 #endif

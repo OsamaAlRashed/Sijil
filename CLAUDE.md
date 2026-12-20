@@ -15,6 +15,8 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
 
 ## Talking to Sijil from a chat (Google Drive connector)
 - Read `Sijil/claude/today.md` for his day.
+- Requests need "نفّذ الطلبات يلي بيبعتها Claude" on in Settings (it asks Google for drive.readonly then; off by default
+  so other users only grant the non-sensitive drive.file).
 - To add something: `create_file` a NEW text file titled `SijilRequest <yyyy-MM-dd HHmm>`, one request per line
   (`موعد بكرا 5 مع أحمد`, `مهمة …`, anything else becomes a note). Never edit Sijil's files: the connector can't, and Sijil
   records each request file as handled (`claude.request.handled`), so a file runs once.
@@ -32,7 +34,7 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
 
 ## Layout
 - `src/Sijil.Core` event store, results, clock · `Sijil.Prayer` times (offline, Dubai method tuned to IACAD) and reminders
-- `Sijil.Agenda` appointments + tasks · `Sijil.Notes` · `Sijil.Quran` wird + bundled text/tafsir · `Sijil.Reports`
+- `Sijil.Agenda` appointments + tasks + repeating reminders (`Reminders/`) · `Sijil.Notes` · `Sijil.Quran` wird + bundled text/tafsir · `Sijil.Reports`
 - `Sijil.Commands` Arabic command parser · `Sijil.Sync` Drive/folder sync + Claude bridge · `Sijil.Vault`
 - `Sijil.Storage.Sqlite` · `Sijil.App` MAUI Blazor Hybrid (RTL; design system in `wwwroot/css/sijil.css`)
 - Design reference: the "سِجِل — تصميم التطبيق" artifact.

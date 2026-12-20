@@ -49,6 +49,12 @@
     <PackageReference Include="Plugin.LocalNotification" Version="13.0.0" />
   </ItemGroup>
 
+  <!-- A Google "Desktop app" client baked into desktop builds: dotnet publish -p:SijilGoogleClientId=… -p:SijilGoogleClientSecret=… -->
+  <ItemGroup Condition="'$(SijilGoogleClientId)' != ''">
+    <AssemblyMetadata Include="SijilGoogleClientId" Value="$(SijilGoogleClientId)" />
+    <AssemblyMetadata Include="SijilGoogleClientSecret" Value="$(SijilGoogleClientSecret)" />
+  </ItemGroup>
+
   <!-- Native Google sign-in (account picker and consent sheet) on Android. -->
   <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="121.4.0.2" />

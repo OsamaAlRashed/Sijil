@@ -1,4 +1,5 @@
 @page "/command"
+@inject ReminderNotifier ReminderNotifier
 @inject ICommandService Commands
 @inject IAppNotifications Notifications
 @inject IAgendaService Agenda
@@ -43,6 +44,11 @@
                     @if (p.Place is not null)
                     {
                         <span class="muted">المكان</span><span>@p.Place</span>
+                    }
+                    @if (p.Kind == CommandKind.Reminder)
+                    {
+                        <span class="muted">الأوقات</span><span class="mono">@string.Join(" · ", p.Times.Select(t => t.ToString("HH:mm")))</span>
+                        <span class="muted">المدة</span><span>@(p.Days is { } days ? $"{days} يوم" : "لحتى توقّفو")</span>
                     }
                     @if (p.ToPage is { } toPage)
                     {
@@ -141,6 +147,13 @@
             return;
         }
 
+        if (outcome.Value.Command.Kind == CommandKind.Reminder)
+        {
+            await ReminderNotifier.RefreshAsync();
+            Navigation.NavigateTo("reminders");
+            return;
+        }
+
         _message = $"تم: {outcome.Value.Command.Title}";
         _text = "";
         _preview = null;
@@ -151,6 +164,7 @@
         CommandKind.Appointment => "موعد",
         CommandKind.Task => "مهمة",
         CommandKind.Wird => "ورد",
+        CommandKind.Reminder => "تذكير متكرر",
         _ => "ملاحظة",
     };
 
@@ -159,6 +173,7 @@
         CommandKind.Appointment => "blue",
         CommandKind.Task => "pending",
         CommandKind.Wird => "quran",
+        CommandKind.Reminder => "ok",
         _ => "",
     };
 }

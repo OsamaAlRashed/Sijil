@@ -8,6 +8,8 @@
 @inject IDateTimeProvider Clock
 @inject AppSettings Settings
 @inject UpdateChecker Updates
+@inject IReminderService Reminders
+@inject ReminderNotifier ReminderNotifier
 @inject NavigationManager Navigation
 
 <header class="page-header">
@@ -16,6 +18,7 @@
         <h1>@Greeting</h1>
     </div>
     <div class="row" style="gap: 6px">
+        <a class="icon-btn" href="reminders" aria-label="التذكيرات"><Icon Name="bell" /></a>
         <a class="icon-btn" href="reports" aria-label="التقارير"><Icon Name="reports" /></a>
         <a class="icon-btn" href="vault" aria-label="الخزنة"><Icon Name="lock" /></a>
         <a class="icon-btn" href="settings" aria-label="الإعدادات"><Icon Name="settings" /></a>
@@ -117,6 +120,27 @@
         </div>
 
         <div class="stack">
+            @if (_reminders.Count > 0)
+            {
+                <section class="col">
+                    <div class="row between">
+                        <h2>تذكيرات اليوم</h2>
+                        <a href="reminders" class="small" style="color: var(--teal)">الكل</a>
+                    </div>
+                    <div class="card tight" style="gap: 0">
+                        @foreach (var occurrence in _reminders)
+                        {
+                            var o = occurrence;
+                            <label class="task @(o.IsDone ? "done" : "")">
+                                <input type="checkbox" checked="@o.IsDone" disabled="@o.IsDone" @onchange="() => ReminderDoneAsync(o)" />
+                                <span class="grow">@o.Title</span>
+                                <span class="chip @(o.IsDone ? "ok" : o.At < Clock.Now ? "final" : "")">@o.Time.ToString("HH:mm")</span>
+                            </label>
+                        }
+                    </div>
+                </section>
+            }
+
             <section class="col">
                 <h2>مهام اليوم</h2>
                 <div class="card tight" style="gap: 0">
@@ -174,6 +198,13 @@
     private PrayerDayOverview? _day;
     private WirdProgress? _wird;
     private IReadOnlyList<TodoItem> _tasks = [];
+    private IReadOnlyList<ReminderOccurrence> _reminders = [];
+
+    private async Task ReminderDoneAsync(ReminderOccurrence occurrence)
+    {
+        await ReminderNotifier.MarkDoneAsync(occurrence);
+        _reminders = await Reminders.GetDayAsync(_today);
+    }
     private List<LogLine> _log = [];
     private int _notesToday;
     private int _score;
@@ -211,6 +242,7 @@
 
         _day = day.Value;
         _tasks = await Tasks.GetDayAsync(_today);
+        _reminders = await Reminders.GetDayAsync(_today);
 
         var wird = await Wird.GetProgressAsync(_today);
         _wird = wird.IsSucceeded ? wird.Value : null;

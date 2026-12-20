@@ -39,6 +39,12 @@ window.sijil = {
         if (element && element._sijilCleanup) element._sijilCleanup();
     },
 
+    // "light", "dark", or "" to follow the system. Kept in localStorage so the next start paints the right theme at once.
+    setTheme(theme) {
+        if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+        try { localStorage.setItem("sijil.theme", theme || ""); } catch { /* storage can be unavailable */ }
+    },
+
     keepAwake: async on => {
         try {
             if (on && "wakeLock" in navigator) window._sijilLock = await navigator.wakeLock.request("screen");
@@ -46,3 +52,6 @@ window.sijil = {
         } catch { /* not supported or denied: the screen just follows the system timeout */ }
     }
 };
+
+// Paint the saved theme before Blazor starts, so there's no flash of the wrong one.
+try { const t = localStorage.getItem("sijil.theme"); if (t) document.documentElement.dataset.theme = t; } catch { }

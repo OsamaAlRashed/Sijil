@@ -1,4 +1,7 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject AppSettings Settings
+@inject IJSRuntime JS
 
 <div class="shell">
     <nav class="tabs" aria-label="الأقسام">
@@ -9,6 +12,7 @@
         <NavLink href="quran" class="tab tab-quran"><Icon Name="quran" />القرآن</NavLink>
         <NavLink href="notes" class="tab"><Icon Name="notes" />الملاحظات</NavLink>
         <div class="side-extra">
+            <NavLink href="reminders" class="tab"><Icon Name="bell" />التذكيرات</NavLink>
             <NavLink href="reports" class="tab"><Icon Name="reports" />التقارير</NavLink>
             <NavLink href="vault" class="tab"><Icon Name="lock" />الخزنة</NavLink>
             <NavLink href="settings" class="tab"><Icon Name="settings" />الإعدادات</NavLink>
@@ -19,3 +23,22 @@
         @Body
     </main>
 </div>
+
+@code {
+    private string? _appliedTheme;
+
+    protected override void OnInitialized() => Settings.Changed += OnSettingsChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_appliedTheme != Settings.Theme)
+        {
+            _appliedTheme = Settings.Theme;
+            await JS.InvokeVoidAsync("sijil.setTheme", _appliedTheme);
+        }
+    }
+
+    private void OnSettingsChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Settings.Changed -= OnSettingsChanged;
+}

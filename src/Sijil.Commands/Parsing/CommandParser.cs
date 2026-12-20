@@ -38,6 +38,11 @@ public static partial class CommandParser
         ["ورد"] = CommandKind.Wird,
         ["قرأت"] = CommandKind.Wird,
         ["قريت"] = CommandKind.Wird,
+        ["ذكرني"] = CommandKind.Reminder,
+        ["ذكّرني"] = CommandKind.Reminder,
+        ["تذكير"] = CommandKind.Reminder,
+        ["نبهني"] = CommandKind.Reminder,
+        ["نبّهني"] = CommandKind.Reminder,
     };
 
     /// <summary>Words kept in the title because they say what the appointment is.</summary>
@@ -102,6 +107,7 @@ public static partial class CommandParser
             CommandKind.Appointment => ParseTimed(CommandKind.Appointment, kindWord, rest, now, prayerTimes),
             CommandKind.Task => ParseTimed(CommandKind.Task, kindWord, rest, now, prayerTimes),
             CommandKind.Wird => ParseWird(rest),
+            CommandKind.Reminder => ParseReminder(rest, now),
             _ => ParseNote(kindWord, rest),
         };
     }
@@ -338,6 +344,208 @@ public static partial class CommandParser
             Title = page is null ? "ورد اليوم" : $"الورد لحد صفحة {page}",
             ToPage = page,
         };
+    }
+
+    /// <summary>
+    /// "ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام", "تذكير فيتامين الساعة 9 الصبح", "ذكرني اشرب مي كل ساعتين",
+    /// "ذكرني بالدوا الساعة 8 و 2 و 8 لمدة أسبوع". No duration means it runs until stopped.
+    /// </summary>
+    private static ParsedCommand ParseReminder(List<string> tokens, DateTimeOffset now)
+    {
+        var used = new bool[tokens.Count];
+        int? timesPerDay = null, everyHours = null, days = null;
+        var explicitTimes = new List<TimeOnly>();
+        var start = DateOnly.FromDateTime(now.DateTime);
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (used[i])
+                continue;
+
+            var t = tokens[i];
+            var next = i + 1 < tokens.Count ? tokens[i + 1] : null;
+
+            // "3 مرات" / "مرتين" / "مرة" (+ "باليوم")
+            if (int.TryParse(t, out var n) && next is not null && IsTimesWord(next))
+            {
+                timesPerDay = n;
+                used[i] = used[i + 1] = true;
+                MarkPerDay(tokens, i + 2, used);
+            }
+            else if (t is "مرتين")
+            {
+                timesPerDay = 2;
+                used[i] = true;
+                MarkPerDay(tokens, i + 1, used);
+            }
+            else if (t is "مرة" or "مره" && (next is null || PerDay.Contains(next) || next is "في" or "كل"))
+            {
+                timesPerDay = 1;
+                used[i] = true;
+                MarkPerDay(tokens, i + 1, used);
+            }
+            // "كل 4 ساعات" / "كل ساعتين" / "كل ساعة" / "كل يوم"
+            else if (t is "كل" && next is not null)
+            {
+                if (next is "ساعة" or "ساعه") { everyHours = 1; used[i] = used[i + 1] = true; }
+                else if (next is "ساعتين") { everyHours = 2; used[i] = used[i + 1] = true; }
+                else if (int.TryParse(next, out var h) && i + 2 < tokens.Count && tokens[i + 2].StartsWith("ساع", StringComparison.Ordinal))
+                {
+                    everyHours = h;
+                    used[i] = used[i + 1] = used[i + 2] = true;
+                }
+                else if (next is "يوم") { used[i] = used[i + 1] = true; }
+            }
+            else if (PerDay.Contains(t))
+            {
+                used[i] = true;
+            }
+            // "الساعة 8 و 2 و 8" / "ع 9 الصبح"
+            else if (TimePrefixes.Contains(t) && next is not null && TryHour(next, out _, out _))
+            {
+                used[i] = true;
+                ReadTimes(tokens, i + 1, used, explicitTimes);
+            }
+            else if (TryHour(t, out _, out _) && next is not null && (Morning.Contains(next) || Evening.Contains(next) || Noon.Contains(next)))
+            {
+                ReadTimes(tokens, i, used, explicitTimes);
+            }
+            // "لمدة 10 أيام" / "10 أيام" / "لمدة أسبوع" / "شهر"
+            else if (t is "لمدة" or "لمده" && next is not null && TryDays(tokens, i + 1, used, out var d1))
+            {
+                used[i] = true;
+                days = d1;
+            }
+            else if (TryDays(tokens, i, used, out var d2))
+            {
+                days = d2;
+            }
+            else if (Tomorrow.Contains(t) || (t is "من" && next is not null && Tomorrow.Contains(next)))
+            {
+                start = start.AddDays(1);
+                used[i] = true;
+                if (t is "من") used[i + 1] = true;
+            }
+            else if (Today.Contains(t) || (t is "من" && next is not null && Today.Contains(next)))
+            {
+                used[i] = true;
+                if (t is "من") used[i + 1] = true;
+            }
+        }
+
+        var words = tokens.Where((_, i) => !used[i]).ToList();
+        if (words.Count > 0 && words[0] is "اني" or "إني" or "انو" or "إنو" or "انه" or "بأني" or "باني")
+            words.RemoveAt(0);
+        if (words.Count > 0 && words[0].StartsWith("بال", StringComparison.Ordinal) && words[0].Length > 4)
+            words[0] = words[0][1..];
+
+        var title = string.Join(' ', words).Trim();
+
+        IReadOnlyList<TimeOnly> times = explicitTimes.Count > 0 ? explicitTimes.Distinct().Order().ToList()
+            : everyHours is { } every ? Agenda.Reminders.ReminderTimes.Every(every)
+            : Agenda.Reminders.ReminderTimes.Spread(timesPerDay ?? 1);
+
+        return new ParsedCommand
+        {
+            Kind = CommandKind.Reminder,
+            Title = title,
+            Date = start,
+            Times = times,
+            Days = days,
+            Problem = title.Length == 0 ? "شو بدك ذكّرك فيه؟"
+                : days is > Agenda.Reminders.ReminderService.MaxDays ? "المدة طويلة كتير." : null,
+        };
+    }
+
+    private static readonly HashSet<string> PerDay = ["باليوم", "يوميا", "يومياً", "يوميًا", "بالنهار", "اليوم"];
+
+    private static bool IsTimesWord(string token) => token is "مرات" or "مرّات" or "مره" or "مرة" or "مرا";
+
+    private static void MarkPerDay(List<string> tokens, int index, bool[] used)
+    {
+        if (index < tokens.Count && PerDay.Contains(tokens[index]))
+            used[index] = true;
+        else if (index + 1 < tokens.Count && tokens[index] is "في" or "كل" && tokens[index + 1] is "اليوم" or "يوم")
+            used[index] = used[index + 1] = true;
+    }
+
+    /// <summary>Reads "8 و 2 و 8" (with optional period words), keeping the times in order through the day.</summary>
+    private static void ReadTimes(List<string> tokens, int index, bool[] used, List<TimeOnly> times)
+    {
+        for (var i = index; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token is "و" && i + 1 < tokens.Count && TryHour(tokens[i + 1], out _, out _))
+            {
+                used[i] = true;
+                continue;
+            }
+
+            var bare = token.StartsWith('و') && token.Length > 1 && char.IsDigit(token[1]) ? token[1..] : token;
+            if (!TryHour(bare, out var hour, out var minute))
+                break;
+
+            used[i] = true;
+            string? period = null;
+            if (i + 1 < tokens.Count && (Morning.Contains(tokens[i + 1]) || Evening.Contains(tokens[i + 1]) || Noon.Contains(tokens[i + 1])))
+            {
+                period = tokens[i + 1];
+                used[++i] = true;
+            }
+
+            var time = period is null && hour is >= 7 and <= 12 && times.Count == 0
+                ? new TimeOnly(hour % 24, minute)
+                : ResolveHour(hour, minute, period);
+
+            // "8 و 2 و 8": the second 8 is the evening one.
+            if (period is null && times.Count > 0 && time <= times[^1] && time.Hour < 12)
+                time = time.AddHours(12);
+
+            times.Add(time);
+        }
+    }
+
+    private static bool TryDays(List<string> tokens, int index, bool[] used, out int days)
+    {
+        days = 0;
+        var t = tokens[index];
+        var next = index + 1 < tokens.Count ? tokens[index + 1] : null;
+
+        int? single = t switch
+        {
+            "يوم" or "يوما" => 1,
+            "يومين" => 2,
+            "اسبوع" or "أسبوع" or "جمعة" => 7,
+            "اسبوعين" or "أسبوعين" => 14,
+            "شهر" => 30,
+            "شهرين" => 60,
+            _ => null,
+        };
+
+        if (single is { } s)
+        {
+            days = s;
+            used[index] = true;
+            return true;
+        }
+
+        if (!int.TryParse(t, out var n) || next is null)
+            return false;
+
+        var unit = next switch
+        {
+            _ when next.StartsWith("يوم", StringComparison.Ordinal) || next.StartsWith("ايام", StringComparison.Ordinal) || next.StartsWith("أيام", StringComparison.Ordinal) => 1,
+            _ when next.StartsWith("اسبوع", StringComparison.Ordinal) || next.StartsWith("أسبوع", StringComparison.Ordinal) || next.StartsWith("اسابيع", StringComparison.Ordinal) || next.StartsWith("أسابيع", StringComparison.Ordinal) => 7,
+            _ when next.StartsWith("شهر", StringComparison.Ordinal) || next.StartsWith("اشهر", StringComparison.Ordinal) || next.StartsWith("أشهر", StringComparison.Ordinal) => 30,
+            _ => 0,
+        };
+
+        if (unit == 0 || n < 1)
+            return false;
+
+        days = n * unit;
+        used[index] = used[index + 1] = true;
+        return true;
     }
 
     #endregion
