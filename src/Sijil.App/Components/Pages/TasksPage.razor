@@ -1,0 +1,136 @@
+@page "/tasks"
+@inject ITaskService Tasks
+@inject IDateTimeProvider Clock
+
+<header class="page-header">
+    <div>
+        <p class="sub">اضغط على مهمة لتعدّلها</p>
+        <h1>المهام</h1>
+    </div>
+</header>
+
+@foreach (var (label, date, items) in Days)
+{
+    <section class="col">
+        <h2>@label</h2>
+        <div class="card tight" style="gap: 0">
+            @if (items.Count == 0)
+            {
+                <span class="small muted" style="min-height: 40px; display: flex; align-items: center">ما في مهام.</span>
+            }
+            @foreach (var task in items)
+            {
+                var t = task;
+                @if (_editing == t.Id)
+                {
+                    <form class="col" style="gap: 8px; padding: 8px 0" @onsubmit="() => SaveAsync(t)">
+                        <label for="edit-@t.Id" class="sr-only">نص المهمة</label>
+                        <input id="edit-@t.Id" class="input" @bind="_editTitle" />
+                        <div class="row" style="gap: 6px; flex-wrap: wrap">
+                            <button type="button" class="filter" aria-pressed="@(_editDate == Clock.Today ? "true" : "false")" @onclick="() => _editDate = Clock.Today">اليوم</button>
+                            <button type="button" class="filter" aria-pressed="@(_editDate == Clock.Today.AddDays(1) ? "true" : "false")" @onclick="() => _editDate = Clock.Today.AddDays(1)">بكرا</button>
+                            <input type="date" class="input" style="min-height: 34px; padding: 4px 8px; width: auto" aria-label="يوم المهمة"
+                                   value="@_editDate.ToString("yyyy-MM-dd")" @onchange="OnDateChanged" />
+                        </div>
+                        <div class="row" style="gap: 8px">
+                            <button type="submit" class="btn primary grow">احفظ</button>
+                            <button type="button" class="btn grow" @onclick="() => _editing = null">رجوع</button>
+                            <button type="button" class="btn danger" @onclick="() => RemoveAsync(t)">امسح</button>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <div class="task @(t.IsDone ? "done" : "")">
+                        <input type="checkbox" aria-label="@t.Title" checked="@t.IsDone" @onchange="() => ToggleAsync(t)" />
+                        <span class="grow" role="button" style="cursor: pointer" @onclick="() => StartEdit(t)">@t.Title</span>
+                        @if (t.Due is { } due)
+                        {
+                            <span class="chip @(t.IsOverdue(Clock.Now, Clock.Today) ? "final" : "")">@due.ToString("HH:mm")</span>
+                        }
+                        else if (t.Date < Clock.Today)
+                        {
+                            <span class="chip final">من قبل</span>
+                        }
+                    </div>
+                }
+            }
+            @if (date == Clock.Today)
+            {
+                <form class="row" @onsubmit="AddAsync" style="min-height: 44px">
+                    <label for="new-task" class="sr-only">مهمة جديدة</label>
+                    <input id="new-task" class="input" style="border: 0; padding: 0; background: transparent" placeholder="+ مهمة جديدة" @bind="_newTask" />
+                </form>
+            }
+        </div>
+    </section>
+}
+
+@if (_error is not null) { <p class="error">@_error</p> }
+
+@code {
+    private IReadOnlyList<TodoItem> _today = [], _tomorrow = [];
+    private Guid? _editing;
+    private string _editTitle = string.Empty, _newTask = string.Empty;
+    private DateOnly _editDate;
+    private string? _error;
+
+    private IEnumerable<(string Label, DateOnly Date, IReadOnlyList<TodoItem> Items)> Days =>
+    [
+        ("اليوم", Clock.Today, _today),
+        ("بكرا", Clock.Today.AddDays(1), _tomorrow),
+    ];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _today = await Tasks.GetDayAsync(Clock.Today);
+        _tomorrow = (await Tasks.GetDayAsync(Clock.Today.AddDays(1))).Where(t => t.Date > Clock.Today).ToList();
+    }
+
+    private void StartEdit(TodoItem task)
+    {
+        _editing = task.Id;
+        _editTitle = task.Title;
+        _editDate = task.Date < Clock.Today ? Clock.Today : task.Date;
+    }
+
+    private void OnDateChanged(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var date))
+            _editDate = date;
+    }
+
+    private async Task SaveAsync(TodoItem task)
+    {
+        var due = task.Due is { } d && _editDate == task.Date ? d : (DateTimeOffset?)null;
+        var result = await Tasks.EditAsync(task.Id, _editTitle, _editDate, due);
+        _error = result.IsFailed ? result.Message : null;
+        _editing = null;
+        await LoadAsync();
+    }
+
+    private async Task RemoveAsync(TodoItem task)
+    {
+        await Tasks.RemoveAsync(task.Id);
+        _editing = null;
+        await LoadAsync();
+    }
+
+    private async Task ToggleAsync(TodoItem task)
+    {
+        _ = task.IsDone ? await Tasks.ReopenAsync(task.Id) : await Tasks.CompleteAsync(task.Id);
+        await LoadAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTask))
+            return;
+
+        await Tasks.AddAsync(_newTask);
+        _newTask = string.Empty;
+        await LoadAsync();
+    }
+}

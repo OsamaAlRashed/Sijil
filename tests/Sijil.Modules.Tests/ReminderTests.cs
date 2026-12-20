@@ -184,3 +184,71 @@ public class UnclearCommandTests
     public void IsUnclear_Should_BeFalse_When_EverythingWasUnderstood()
         => Assert.False(CommandParser.Parse("ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام", FakeDateTimeProvider.At(2026, 12, 19, 15, 40), FakePrayerTimesProvider.Day).IsUnclear);
 }
+
+public class EditingTests
+{
+    private static readonly DateOnly Saturday = new(2026, 12, 19);
+
+    [Fact]
+    public async Task UnmarkDoneAsync_Should_BringTheTimeBack_When_ItWasTickedByMistake()
+    {
+        // Arrange
+        var (services, clock) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 7, 0));
+        var sut = services.GetRequiredService<IReminderService>();
+        var reminder = (await sut.CreateAsync(new ReminderRequest("الدوا", ReminderTimes.Spread(3), Saturday, 3))).Value!;
+        await sut.MarkDoneAsync(reminder.Id, Saturday, new TimeOnly(14, 0));
+
+        // Act
+        await sut.UnmarkDoneAsync(reminder.Id, Saturday, new TimeOnly(14, 0));
+
+        // Assert
+        Assert.All(await sut.GetDayAsync(Saturday), o => Assert.False(o.IsDone));
+        Assert.Equal(9, (await sut.GetUpcomingAsync(clock.Now, clock.Now.AddDays(7))).Count);
+    }
+
+    [Fact]
+    public async Task EditAsync_Should_ChangeTheTimesAndLength()
+    {
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 7, 0));
+        var sut = services.GetRequiredService<IReminderService>();
+        var reminder = (await sut.CreateAsync(new ReminderRequest("الدوا", ReminderTimes.Spread(3), Saturday, 10))).Value!;
+
+        await sut.EditAsync(reminder.Id, new ReminderRequest("دوا الضغط", [new TimeOnly(9, 0), new TimeOnly(21, 0)], Saturday, 5));
+        var edited = await sut.GetAsync(reminder.Id);
+
+        Assert.Equal("دوا الضغط", edited!.Title);
+        Assert.Equal(2, edited.Times.Count);
+        Assert.Empty(await sut.GetDayAsync(Saturday.AddDays(5)));
+    }
+
+    [Fact]
+    public async Task AgendaEditAsync_Should_ChangeTheAppointment()
+    {
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 7, 0));
+        var sut = services.GetRequiredService<Sijil.Agenda.Abstractions.IAgendaService>();
+        var start = FakeDateTimeProvider.At(2026, 12, 20, 10, 0);
+        var created = await sut.ScheduleAsync(new Sijil.Agenda.Models.AppointmentRequest("دكتور", start, start.AddHours(1)));
+
+        var edited = await sut.EditAsync(created.Value!.Appointment.Id,
+            new Sijil.Agenda.Models.AppointmentRequest("دكتور الأسنان", start.AddHours(2), start.AddHours(3), "العيادة"));
+        var loaded = await sut.GetAsync(created.Value.Appointment.Id);
+
+        Assert.True(edited.IsSucceeded);
+        Assert.Equal("دكتور الأسنان", loaded!.Title);
+        Assert.Equal("العيادة", loaded.Place);
+        Assert.Equal(start.AddHours(2), loaded.Start);
+    }
+
+    [Fact]
+    public async Task TaskEditAsync_Should_RenameAndMove()
+    {
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 7, 0));
+        var sut = services.GetRequiredService<Sijil.Agenda.Tasks.ITaskService>();
+        var task = (await sut.AddAsync("خبز")).Value!;
+
+        await sut.EditAsync(task.Id, "خبز وحليب", Saturday.AddDays(1), null);
+
+        Assert.Empty(await sut.GetDayAsync(Saturday));
+        Assert.Equal("خبز وحليب", Assert.Single(await sut.GetDayAsync(Saturday.AddDays(1))).Title);
+    }
+}

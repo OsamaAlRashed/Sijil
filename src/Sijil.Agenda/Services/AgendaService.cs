@@ -71,6 +71,26 @@ public sealed class AgendaService(
             a => a with { Status = AppointmentStatus.Cancelled }, cancellationToken);
 
     /// <inheritdoc/>
+    public async Task<SijilResult<ScheduleOutcome>> EditAsync(Guid appointmentId, AppointmentRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+            return SijilResult.Failed<ScheduleOutcome>("الموعد بدو عنوان.");
+
+        if (request.End <= request.Start)
+            return SijilResult.Failed<ScheduleOutcome>("لازم الموعد يخلص بعد ما يبلّش.");
+
+        var edited = new AppointmentEdited(
+            appointmentId, request.Title.Trim(), request.Start, request.End, request.Place?.Trim(), request.Note?.Trim(), request.RemindBefore);
+
+        var changed = await ChangeAsync(appointmentId, edited, a => Apply(a, edited), cancellationToken);
+        return changed.Map(a => new ScheduleOutcome(a, FindConflicts(a)));
+    }
+
+    /// <inheritdoc/>
+    public async Task<Appointment?> GetAsync(Guid appointmentId, CancellationToken cancellationToken = default)
+        => (await ProjectAsync(cancellationToken)).GetValueOrDefault(appointmentId);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Appointment>> GetDayAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
         var all = await ProjectAsync(cancellationToken);
@@ -122,6 +142,10 @@ public sealed class AgendaService(
                     result[a.Id] = a with { Start = e.Start, End = e.End };
                     break;
 
+                case AppointmentEdited e when result.TryGetValue(e.AppointmentId, out var a):
+                    result[a.Id] = Apply(a, e);
+                    break;
+
                 case AppointmentCompleted e when result.TryGetValue(e.AppointmentId, out var a):
                     result[a.Id] = a with { Status = AppointmentStatus.Completed };
                     break;
@@ -144,6 +168,9 @@ public sealed class AgendaService(
             ? PrayerConflictDetector.Find(appointment.Start, appointment.End, times.Value)
             : [];
     }
+
+    private static Appointment Apply(Appointment appointment, AppointmentEdited e)
+        => appointment with { Title = e.Title, Start = e.Start, End = e.End, Place = e.Place, Note = e.Note, RemindBefore = e.RemindBefore };
 
     private static Appointment Apply(AppointmentScheduled e)
         => new(e.AppointmentId, e.Title, e.Start, e.End, e.Place, e.Note, e.RemindBefore, AppointmentStatus.Upcoming);

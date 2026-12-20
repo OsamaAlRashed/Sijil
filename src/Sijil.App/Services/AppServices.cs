@@ -56,6 +56,15 @@ public sealed class ReminderNotifier(IReminderService reminders, IAppNotificatio
         await notifications.ReplaceRemindersAsync(upcoming.Take(MaxScheduled).ToList());
     }
 
+    public async Task<bool> UnmarkDoneAsync(ReminderOccurrence occurrence)
+    {
+        var result = await reminders.UnmarkDoneAsync(occurrence.ReminderId, occurrence.Date, occurrence.Time);
+        if (result.IsSucceeded)
+            await RefreshAsync();
+
+        return result.IsSucceeded;
+    }
+
     public async Task<bool> MarkDoneAsync(ReminderOccurrence occurrence)
     {
         var result = await reminders.MarkDoneAsync(occurrence.ReminderId, occurrence.Date, occurrence.Time);

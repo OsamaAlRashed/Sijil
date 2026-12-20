@@ -13,6 +13,9 @@ public interface ITaskService
 
     Task<SijilResult<TodoItem>> ReopenAsync(Guid taskId, CancellationToken cancellationToken = default);
 
+    /// <summary>Changes the wording, the day or the time of a task.</summary>
+    Task<SijilResult<TodoItem>> EditAsync(Guid taskId, string title, DateOnly date, DateTimeOffset? due, CancellationToken cancellationToken = default);
+
     Task<SijilResult<TodoItem>> RemoveAsync(Guid taskId, CancellationToken cancellationToken = default);
 
     /// <summary>

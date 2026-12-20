@@ -1,4 +1,5 @@
 @page "/agenda/new"
+@page "/agenda/edit/{Id:guid}"
 @inject IAgendaService Agenda
 @inject IPrayerTimesProvider PrayerTimes
 @inject IAppNotifications Notifications
@@ -7,7 +8,7 @@
 
 <header class="page-header">
     <a href="agenda" class="link-btn">إلغاء</a>
-    <h1>موعد جديد</h1>
+    <h1>@(Id is null ? "موعد جديد" : "تعديل الموعد")</h1>
     <button class="link-btn" style="font-weight: 600" disabled="@_busy" @onclick="SaveAsync">حفظ</button>
 </header>
 
@@ -57,10 +58,21 @@
     {
         <p class="error">@_error</p>
     }
+
+    @if (Id is not null)
+    {
+        <div class="row" style="gap: 8px">
+            <button class="btn grow" disabled="@_busy" @onclick="CompleteAsync">خلص ✓</button>
+            <button class="btn grow" style="color: var(--orange)" disabled="@_busy" @onclick="CancelAsync">إلغاء الموعد</button>
+        </div>
+    }
 </div>
 
 @code {
     [SupplyParameterFromQuery(Name = "date")] public string? DateParameter { get; set; }
+
+    /// <summary>Set when editing an appointment (agenda/edit/{id}).</summary>
+    [Parameter] public Guid? Id { get; set; }
 
     private string _title = "";
     private string? _place;
@@ -73,10 +85,37 @@
     private string? _error;
     private bool _busy;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         _date = DateOnly.TryParse(DateParameter, CultureInfo.InvariantCulture, out var d) ? d : Clock.Today;
+
+        if (Id is { } id && await Agenda.GetAsync(id) is { } appointment)
+        {
+            var start = TimeZoneInfo.ConvertTime(appointment.Start, Clock.TimeZone);
+            var end = TimeZoneInfo.ConvertTime(appointment.End, Clock.TimeZone);
+            (_title, _place, _note) = (appointment.Title, appointment.Place, appointment.Note);
+            _date = DateOnly.FromDateTime(start.DateTime);
+            (_from, _to) = (TimeOnly.FromDateTime(start.DateTime), TimeOnly.FromDateTime(end.DateTime));
+            _remindMinutes = (int)(appointment.RemindBefore?.TotalMinutes ?? 0);
+        }
+
         Check();
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (Id is not { } id) return;
+        await Agenda.CompleteAsync(id);
+        await Notifications.CancelAppointmentAsync(id);
+        Navigation.NavigateTo($"agenda?date={_date:yyyy-MM-dd}");
+    }
+
+    private async Task CancelAsync()
+    {
+        if (Id is not { } id) return;
+        await Agenda.CancelAsync(id);
+        await Notifications.CancelAppointmentAsync(id);
+        Navigation.NavigateTo($"agenda?date={_date:yyyy-MM-dd}");
     }
 
     private void SetDate(DateOnly date)
@@ -134,7 +173,8 @@
     {
         _busy = true;
         var remind = _remindMinutes > 0 ? TimeSpan.FromMinutes(_remindMinutes) : (TimeSpan?)null;
-        var result = await Agenda.ScheduleAsync(new AppointmentRequest(_title, At(_from), At(_to), _place, _note, remind));
+        var request = new AppointmentRequest(_title, At(_from), At(_to), _place, _note, remind);
+        var result = Id is { } id ? await Agenda.EditAsync(id, request) : await Agenda.ScheduleAsync(request);
         _busy = false;
 
         if (result.IsFailed)
@@ -143,6 +183,7 @@
             return;
         }
 
+        await Notifications.CancelAppointmentAsync(result.Value.Appointment.Id);
         await Notifications.ScheduleAppointmentAsync(result.Value.Appointment);
         Navigation.NavigateTo($"agenda?date={_date:yyyy-MM-dd}");
     }

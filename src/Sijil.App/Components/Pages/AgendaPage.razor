@@ -1,4 +1,5 @@
 @page "/agenda"
+@inject NavigationManager Navigation
 @implements IDisposable
 @inject IAgendaService Agenda
 @inject IPrayerTimesProvider PrayerTimes
@@ -41,7 +42,7 @@
         else
         {
             var a = item.Appointment;
-            <div class="card tight event @(a.Status == AppointmentStatus.Completed ? "done" : "")">
+            <div class="card tight event @(a.Status == AppointmentStatus.Completed ? "done" : "")" role="button" style="cursor: pointer" @onclick="() => Edit(a)">
                 <div class="col" style="gap: 0; width: 46px; align-items: center">
                     <span class="mono">@a.Start.ToString("HH:mm")</span>
                     <span class="mono small muted">@a.End.ToString("HH:mm")</span>
@@ -53,8 +54,8 @@
                 </div>
                 @if (a.Status == AppointmentStatus.Upcoming)
                 {
-                    <button class="btn" style="min-height: 36px; padding: 0 10px" aria-label="خلص" @onclick="() => CompleteAsync(a.Id)"><span style="width: 18px"><Icon Name="check" /></span></button>
-                    <button class="btn danger" style="min-height: 36px; padding: 0 10px" @onclick="() => CancelAsync(a.Id)">إلغاء</button>
+                    <button class="btn" style="min-height: 36px; padding: 0 10px" aria-label="خلص" @onclick="() => CompleteAsync(a.Id)" @onclick:stopPropagation="true"><span style="width: 18px"><Icon Name="check" /></span></button>
+                    <button class="btn danger" style="min-height: 36px; padding: 0 10px" @onclick="() => CancelAsync(a.Id)" @onclick:stopPropagation="true">إلغاء</button>
                 }
             </div>
         }
@@ -137,4 +138,7 @@
     }
 
     public void Dispose() => Store.EventRecorded -= OnEventRecorded;
+
+    /// <summary>Tapping an appointment opens it for editing.</summary>
+    private void Edit(Appointment appointment) => Navigation.NavigateTo($"agenda/edit/{appointment.Id}");
 }

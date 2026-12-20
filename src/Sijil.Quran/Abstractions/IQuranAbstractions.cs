@@ -17,8 +17,8 @@ public interface IWirdService
     Task<SijilResult<WirdProgress>> ReadUntilAsync(int toPage, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// "وقفت هون" at <paramref name="ayah"/>: the pages before it count as read, its own page too when it's the page's last ayah
-    /// (<paramref name="endsPage"/>), and it becomes the bookmark. Returns the id that takes it back.
+    /// "وقفت هون" at <paramref name="ayah"/>, ahead of or behind the current place: the pages before it count as read, its own page
+    /// too when it's the page's last ayah (<paramref name="endsPage"/>), and it becomes the bookmark. Returns the id that takes it back.
     /// </summary>
     Task<SijilResult<WirdMark>> StopAtAsync(AyahText ayah, bool endsPage, CancellationToken cancellationToken = default);
 

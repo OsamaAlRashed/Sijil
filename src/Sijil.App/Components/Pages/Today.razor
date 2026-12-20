@@ -105,11 +105,11 @@
                         <span class="value">@(_wird?.PagesReadToday ?? 0)/@(_wird?.Plan.PagesPerDay ?? 0) <span class="small muted" style="font-family: var(--font)">صفحات</span></span>
                         <div class="bar quran"><span style="width: @Percent(_wird?.PagesReadToday ?? 0, _wird?.Plan.PagesPerDay ?? 1)%"></span></div>
                     </a>
-                    <div class="tile">
+                    <a class="tile" href="tasks" style="color: inherit">
                         <span class="muted small">المهام</span>
                         <span class="value">@_tasks.Count(t => t.IsDone)/@_tasks.Count</span>
                         <div class="bar blue"><span style="width: @Percent(_tasks.Count(t => t.IsDone), Math.Max(1, _tasks.Count))%"></span></div>
-                    </div>
+                    </a>
                     <a class="tile" href="notes" style="color: inherit">
                         <span class="muted small">ملاحظات اليوم</span>
                         <span class="value">@_notesToday</span>
@@ -132,7 +132,7 @@
                         {
                             var o = occurrence;
                             <label class="task @(o.IsDone ? "done" : "")">
-                                <input type="checkbox" checked="@o.IsDone" disabled="@o.IsDone" @onchange="() => ReminderDoneAsync(o)" />
+                                <input type="checkbox" checked="@o.IsDone" @onchange="() => ReminderToggleAsync(o)" />
                                 <span class="grow">@o.Title</span>
                                 <span class="chip @(o.IsDone ? "ok" : o.At < Clock.Now ? "final" : "")">@o.Time.ToString("HH:mm")</span>
                             </label>
@@ -142,7 +142,7 @@
             }
 
             <section class="col">
-                <h2>مهام اليوم</h2>
+                <div class="row between"><h2>مهام اليوم</h2><a href="tasks" class="small" style="color: var(--teal)">الكل</a></div>
                 <div class="card tight" style="gap: 0">
                     @foreach (var task in _tasks)
                     {
@@ -173,13 +173,17 @@
                     {
                         <li class="muted">لسا ما صار شي اليوم.</li>
                     }
-                    @foreach (var line in _log)
+                    @foreach (var line in _wholeLog ? _log : _log.Take(LogPreview))
                     {
                         <li class="@(line.Tone == "muted" ? "muted" : "")">
                             <time>@line.At.ToString("HH:mm")</time>
                             <span class="dot @line.Tone"></span>
                             <span>@line.Text</span>
                         </li>
+                    }
+                    @if (!_wholeLog && _log.Count > LogPreview)
+                    {
+                        <li><button class="link-btn small" @onclick="() => _wholeLog = true">عرض الكل (@_log.Count)</button></li>
                     }
                 </ul>
             </section>
@@ -200,11 +204,19 @@
     private IReadOnlyList<TodoItem> _tasks = [];
     private IReadOnlyList<ReminderOccurrence> _reminders = [];
 
-    private async Task ReminderDoneAsync(ReminderOccurrence occurrence)
+    /// <summary>Ticks a time, or unticks it when it was ticked by mistake.</summary>
+    private async Task ReminderToggleAsync(ReminderOccurrence occurrence)
     {
-        await ReminderNotifier.MarkDoneAsync(occurrence);
+        if (occurrence.IsDone)
+            await ReminderNotifier.UnmarkDoneAsync(occurrence);
+        else
+            await ReminderNotifier.MarkDoneAsync(occurrence);
+
         _reminders = await Reminders.GetDayAsync(_today);
     }
+
+    private const int LogPreview = 6;
+    private bool _wholeLog;
     private List<LogLine> _log = [];
     private int _notesToday;
     private int _score;

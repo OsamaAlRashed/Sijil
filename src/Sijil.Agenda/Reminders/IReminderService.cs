@@ -20,5 +20,14 @@ public interface IReminderService
 
     Task<SijilResult<ReminderOccurrence>> MarkDoneAsync(Guid reminderId, DateOnly date, TimeOnly time, CancellationToken cancellationToken = default);
 
+    /// <summary>Unticks a time that was marked done by mistake.</summary>
+    Task<SijilResult<ReminderOccurrence>> UnmarkDoneAsync(Guid reminderId, DateOnly date, TimeOnly time, CancellationToken cancellationToken = default);
+
+    /// <summary>Changes a reminder: title, times, start and length. Times already done stay done.</summary>
+    Task<SijilResult<RecurringReminder>> EditAsync(Guid reminderId, ReminderRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>One reminder, or null.</summary>
+    Task<RecurringReminder?> GetAsync(Guid reminderId, CancellationToken cancellationToken = default);
+
     Task<SijilResult<RecurringReminder>> StopAsync(Guid reminderId, CancellationToken cancellationToken = default);
 }

@@ -9,12 +9,13 @@
         <p class="sub">بتتكرر كل يوم، بالأوقات يلي بتحددها</p>
         <h1>التذكيرات</h1>
     </div>
-    <button class="icon-btn" aria-label="تذكير جديد" @onclick="() => _adding = !_adding"><Icon Name="@(_adding ? "close" : "plus")" /></button>
+    <button class="icon-btn" aria-label="تذكير جديد" @onclick="ToggleForm"><Icon Name="@(_adding ? "close" : "plus")" /></button>
 </header>
 
 @if (_adding)
 {
-    <section class="sheet" aria-label="تذكير جديد">
+    <section class="sheet" aria-label="@(_editingId is null ? "تذكير جديد" : "تعديل التذكير")">
+        @if (_editingId is not null) { <strong>تعديل التذكير</strong> }
         <label for="r-title" class="sr-only">شو بدك ذكّرك فيه؟</label>
         <input id="r-title" class="input big" placeholder="الدوا، فيتامين، اشرب مي…" @bind="_title" />
 
@@ -57,7 +58,7 @@
         </div>
 
         <span class="small muted">@Summary</span>
-        <button class="btn primary" disabled="@_busy" @onclick="CreateAsync">احفظ التذكير</button>
+        <button class="btn primary" disabled="@_busy" @onclick="SaveAsync">@(_editingId is null ? "احفظ التذكير" : "احفظ التعديل")</button>
         @if (_error is not null) { <p class="error">@_error</p> }
         <span class="small muted">أو اكتبها بشريط الأوامر: «ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام»</span>
     </section>
@@ -77,7 +78,7 @@
                 var o = occurrence;
                 var late = !o.IsDone && o.At < Clock.Now;
                 <label class="task @(o.IsDone ? "done" : "")">
-                    <input type="checkbox" checked="@o.IsDone" disabled="@o.IsDone" @onchange="() => DoneAsync(o)" />
+                    <input type="checkbox" checked="@o.IsDone" @onchange="() => ToggleDoneAsync(o)" />
                     <span class="grow">@o.Title</span>
                     <span class="chip @(o.IsDone ? "ok" : late ? "final" : "")">@o.Time.ToString("HH:mm")</span>
                 </label>
@@ -95,10 +96,10 @@
     @foreach (var reminder in _active)
     {
         var r = reminder;
-        <div class="card tight">
+        <div class="card tight" role="button" style="cursor: pointer" @onclick="() => StartEdit(r)">
             <div class="row between">
                 <strong>@r.Title</strong>
-                <button class="link-btn" style="color: var(--orange)" @onclick="() => StopAsync(r)">وقّف</button>
+                <button class="link-btn" style="color: var(--orange)" @onclick="() => StopAsync(r)" @onclick:stopPropagation="true">وقّف</button>
             </div>
             <div class="row" style="flex-wrap: wrap; gap: 6px">
                 @foreach (var time in r.Times)
@@ -184,10 +185,37 @@
     private void OnDaysChanged(ChangeEventArgs e)
         => _days = int.TryParse(e.Value?.ToString(), out var days) && days > 0 ? Math.Min(days, 366) : null;
 
-    private async Task CreateAsync()
+    private Guid? _editingId;
+
+    private void ToggleForm()
+    {
+        _adding = !_adding;
+        if (!_adding || _editingId is not null)
+            ResetForm();
+    }
+
+    private void ResetForm()
+    {
+        (_editingId, _title, _error, _days, _start) = (null, string.Empty, null, 10, Clock.Today);
+        SetCount(3);
+    }
+
+    /// <summary>Tapping a reminder opens it in the form, to change its title, times or length.</summary>
+    private void StartEdit(RecurringReminder reminder)
+    {
+        _editingId = reminder.Id;
+        _title = reminder.Title;
+        _times = [.. reminder.Times];
+        _days = reminder.Days;
+        _start = reminder.Start;
+        _adding = true;
+    }
+
+    private async Task SaveAsync()
     {
         _busy = true;
-        var created = await Reminders.CreateAsync(new ReminderRequest(_title, _times, _start, _days));
+        var request = new ReminderRequest(_title, _times, _start, _days);
+        var created = _editingId is { } id ? await Reminders.EditAsync(id, request) : await Reminders.CreateAsync(request);
         _busy = false;
 
         if (created.IsFailed)
@@ -200,14 +228,15 @@
             await Notifications.RequestPermissionAsync();
 
         await Notifier.RefreshAsync();
-        (_adding, _title, _error) = (false, string.Empty, null);
-        SetCount(3);
+        _adding = false;
+        ResetForm();
         await LoadAsync();
     }
 
-    private async Task DoneAsync(ReminderOccurrence occurrence)
+    /// <summary>Ticks a time, or unticks it when it was ticked by mistake.</summary>
+    private async Task ToggleDoneAsync(ReminderOccurrence occurrence)
     {
-        await Notifier.MarkDoneAsync(occurrence);
+        _ = occurrence.IsDone ? await Notifier.UnmarkDoneAsync(occurrence) : await Notifier.MarkDoneAsync(occurrence);
         await LoadAsync();
     }
 

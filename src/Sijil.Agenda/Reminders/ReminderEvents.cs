@@ -12,3 +12,11 @@ public sealed record ReminderDone(Guid ReminderId, DateOnly Date, TimeOnly Time)
 
 [SijilEvent("reminders.stopped")]
 public sealed record ReminderStopped(Guid ReminderId) : ISijilEvent;
+
+/// <summary>A time ticked by mistake, unticked.</summary>
+[SijilEvent("reminders.undone")]
+public sealed record ReminderUndone(Guid ReminderId, DateOnly Date, TimeOnly Time) : ISijilEvent;
+
+/// <summary>A reminder's title, times, start or length changed.</summary>
+[SijilEvent("reminders.edited")]
+public sealed record ReminderEdited(Guid ReminderId, string Title, IReadOnlyList<TimeOnly> Times, DateOnly Start, int? Days) : ISijilEvent;

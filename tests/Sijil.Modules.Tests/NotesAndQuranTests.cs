@@ -153,12 +153,35 @@ public class WirdTests
     }
 
     [Fact]
-    public async Task StopAtAsync_Should_Refuse_AnAyahBehindWhereTheUserIs()
+    public async Task StopAtAsync_Should_MoveTheBookmarkBack_When_AnEarlierMarkWasWrong()
+    {
+        // Arrange: start at page 1, wrongly marked at page 6, then the real place is on page 3
+        var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(5, 1);
+        await sut.StopAtAsync(Ayah(2, 40, 6), endsPage: false);
+
+        // Act
+        var mark = await sut.StopAtAsync(Ayah(2, 16, 3), endsPage: false);
+
+        // Assert
+        Assert.True(mark.IsSucceeded);
+        Assert.Equal(3, mark.Value!.Progress.NextPage);
+        Assert.Equal(new AyahRef(2, 16), mark.Value.Progress.Bookmark);
+        Assert.Equal(2, mark.Value.Progress.PagesReadToday);
+    }
+
+    [Fact]
+    public async Task UndoAsync_Should_RestoreTheWrongMark_When_TheCorrectionIsTakenBack()
     {
         var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
-        await sut.PlanAsync(5, 100);
+        await sut.PlanAsync(5, 1);
+        await sut.StopAtAsync(Ayah(2, 40, 6), endsPage: false);
+        var correction = await sut.StopAtAsync(Ayah(2, 16, 3), endsPage: false);
 
-        Assert.True((await sut.StopAtAsync(Ayah(2, 10, 3), endsPage: false)).IsFailed);
+        var progress = await sut.UndoAsync(correction.Value!.UndoId);
+
+        Assert.Equal(6, progress.Value!.NextPage);
+        Assert.Equal(new AyahRef(2, 40), progress.Value.Bookmark);
     }
 
     [Fact]

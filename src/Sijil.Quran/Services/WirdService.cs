@@ -32,25 +32,32 @@ public sealed class WirdService(IEventStore store, IDateTimeProvider dateTimePro
             .Where(e => e is WirdRead or WirdStoppedAt)
             .ToList();
 
+        // Each mark sets where the reader is (absolutely: a mark can move back to fix a mistake).
+        // Pages read on a day are the net move over that day, never below zero.
         var nextPage = plan.StartPage;
-        var readToday = 0;
+        var startOfDay = plan.StartPage;
         WirdStoppedAt? lastStop = null;
 
         foreach (var mark in marks)
         {
-            switch (mark)
+            var (markDate, position) = mark switch
             {
-                case WirdRead read:
-                    nextPage = Math.Max(nextPage, read.ToPage + 1);
-                    readToday += read.Date == date ? read.Pages : 0;
-                    break;
-                case WirdStoppedAt stop:
-                    nextPage = Math.Max(nextPage, stop.ThroughPage + 1);
-                    readToday += stop.Date == date ? stop.Pages : 0;
-                    lastStop = stop;
-                    break;
-            }
+                WirdRead read => (read.Date, read.ToPage + 1),
+                WirdStoppedAt stop => (stop.Date, stop.ThroughPage + 1),
+                _ => (DateOnly.MinValue, nextPage),
+            };
+
+            if (markDate > date)
+                break;
+
+            if (markDate < date)
+                startOfDay = position;
+
+            nextPage = position;
+            lastStop = mark as WirdStoppedAt;
         }
+
+        var readToday = Math.Max(0, nextPage - startOfDay);
 
         // The bookmark only matters while its page is still the one to read.
         var bookmark = lastStop is not null && lastStop.Page == nextPage ? new AyahRef(lastStop.Surah, lastStop.Ayah) : null;
@@ -70,10 +77,8 @@ public sealed class WirdService(IEventStore store, IDateTimeProvider dateTimePro
         if (progress.IsFailed)
             return SijilResult.Failed<WirdMark>(progress.Message);
 
+        // Any ayah, ahead or behind: the reader decides where they are (a mark on the wrong page is fixed this way too).
         var fromPage = progress.Value.NextPage;
-        if (ayah.Page < fromPage)
-            return SijilResult.Failed<WirdMark>($"هالآية بصفحة {ayah.Page}، وإنت واصل للصفحة {fromPage}. إذا كان غلط، تراجع عن آخر علامة.");
-
         var throughPage = endsPage ? ayah.Page : ayah.Page - 1;
         var stop = new WirdStoppedAt(today, ayah.Ref.Surah, ayah.Ref.Ayah, ayah.Page, fromPage, throughPage);
 

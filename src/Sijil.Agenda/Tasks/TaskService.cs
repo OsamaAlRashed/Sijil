@@ -39,6 +39,12 @@ public sealed class TaskService(IEventStore store, IDateTimeProvider dateTimePro
         => ChangeAsync(taskId, new TaskReopened(taskId), (t, _) => t with { IsDone = false, CompletedAt = null }, cancellationToken);
 
     /// <inheritdoc/>
+    public Task<SijilResult<TodoItem>> EditAsync(Guid taskId, string title, DateOnly date, DateTimeOffset? due, CancellationToken cancellationToken = default)
+        => string.IsNullOrWhiteSpace(title)
+            ? Task.FromResult(SijilResult.Failed<TodoItem>("المهمة بدها نص."))
+            : ChangeAsync(taskId, new TaskEdited(taskId, title.Trim(), date, due), (t, _) => t with { Title = title.Trim(), Date = date, Due = due }, cancellationToken);
+
+    /// <inheritdoc/>
     public Task<SijilResult<TodoItem>> RemoveAsync(Guid taskId, CancellationToken cancellationToken = default)
         => ChangeAsync(taskId, new TaskRemoved(taskId), (t, _) => t, cancellationToken);
 
@@ -84,6 +90,10 @@ public sealed class TaskService(IEventStore store, IDateTimeProvider dateTimePro
             {
                 case TaskAdded e:
                     tasks[e.TaskId] = new TodoItem(e.TaskId, e.Title, e.Date, e.Due, false, null);
+                    break;
+
+                case TaskEdited e when tasks.TryGetValue(e.TaskId, out var t):
+                    tasks[e.TaskId] = t with { Title = e.Title, Date = e.Date, Due = e.Due };
                     break;
 
                 case TaskCompleted e when tasks.TryGetValue(e.TaskId, out var t):

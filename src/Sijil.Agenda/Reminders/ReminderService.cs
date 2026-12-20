@@ -14,16 +14,10 @@ public sealed class ReminderService(IEventStore store, IDateTimeProvider dateTim
     /// <inheritdoc/>
     public async Task<SijilResult<RecurringReminder>> CreateAsync(ReminderRequest request, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Title))
-            return SijilResult.Failed<RecurringReminder>("التذكير بدو عنوان.");
+        if (Validate(request) is { } problem)
+            return SijilResult.Failed<RecurringReminder>(problem);
 
         var times = request.Times.Distinct().Order().ToList();
-        if (times.Count == 0)
-            return SijilResult.Failed<RecurringReminder>("حدد وقت واحد عالأقل.");
-
-        if (request.Days is < 1 or > MaxDays)
-            return SijilResult.Failed<RecurringReminder>($"المدة لازم تكون بين يوم و{MaxDays} يوم.");
-
         var created = new ReminderCreated(Guid.CreateVersion7(dateTimeProvider.Now), request.Title.Trim(), times, request.Start, request.Days);
         var appended = await store.AppendAsync(created, cancellationToken);
 
@@ -88,6 +82,54 @@ public sealed class ReminderService(IEventStore store, IDateTimeProvider dateTim
     }
 
     /// <inheritdoc/>
+    public async Task<SijilResult<ReminderOccurrence>> UnmarkDoneAsync(Guid reminderId, DateOnly date, TimeOnly time, CancellationToken cancellationToken = default)
+    {
+        var (reminders, done) = await ProjectAsync(cancellationToken);
+
+        if (!reminders.TryGetValue(reminderId, out var reminder))
+            return SijilResult.Failed<ReminderOccurrence>("التذكير مو موجود.");
+
+        var occurrence = Occurrence(reminder, date, time, isDone: false);
+        if (!done.Contains((reminderId, date, time)))
+            return occurrence;
+
+        var appended = await store.AppendAsync(new ReminderUndone(reminderId, date, time), cancellationToken);
+        return appended.Map(_ => occurrence);
+    }
+
+    /// <inheritdoc/>
+    public async Task<SijilResult<RecurringReminder>> EditAsync(Guid reminderId, ReminderRequest request, CancellationToken cancellationToken = default)
+    {
+        if (Validate(request) is { } problem)
+            return SijilResult.Failed<RecurringReminder>(problem);
+
+        var (reminders, _) = await ProjectAsync(cancellationToken);
+        if (!reminders.TryGetValue(reminderId, out var reminder))
+            return SijilResult.Failed<RecurringReminder>("التذكير مو موجود.");
+
+        var times = request.Times.Distinct().Order().ToList();
+        var edited = new ReminderEdited(reminderId, request.Title.Trim(), times, request.Start, request.Days);
+        var appended = await store.AppendAsync(edited, cancellationToken);
+
+        return appended.Map(_ => reminder with { Title = edited.Title, Times = times, Start = edited.Start, Days = edited.Days });
+    }
+
+    /// <inheritdoc/>
+    public async Task<RecurringReminder?> GetAsync(Guid reminderId, CancellationToken cancellationToken = default)
+        => (await ProjectAsync(cancellationToken)).Reminders.GetValueOrDefault(reminderId);
+
+    private static string? Validate(ReminderRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+            return "التذكير بدو عنوان.";
+
+        if (!request.Times.Any())
+            return "حدد وقت واحد عالأقل.";
+
+        return request.Days is < 1 or > MaxDays ? $"المدة لازم تكون بين يوم و{MaxDays} يوم." : null;
+    }
+
+    /// <inheritdoc/>
     public async Task<SijilResult<RecurringReminder>> StopAsync(Guid reminderId, CancellationToken cancellationToken = default)
     {
         var (reminders, _) = await ProjectAsync(cancellationToken);
@@ -132,6 +174,12 @@ public sealed class ReminderService(IEventStore store, IDateTimeProvider dateTim
                     break;
                 case ReminderDone d:
                     done.Add((d.ReminderId, d.Date, d.Time));
+                    break;
+                case ReminderUndone u:
+                    done.Remove((u.ReminderId, u.Date, u.Time));
+                    break;
+                case ReminderEdited e when reminders.TryGetValue(e.ReminderId, out var r0):
+                    reminders[e.ReminderId] = r0 with { Title = e.Title, Times = e.Times, Start = e.Start, Days = e.Days };
                     break;
                 case ReminderStopped s when reminders.TryGetValue(s.ReminderId, out var r):
                     reminders[s.ReminderId] = r with { IsStopped = true };
