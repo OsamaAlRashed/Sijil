@@ -150,3 +150,10 @@ public partial class GoogleDriveSyncTargetTests
         }
     }
 }
+
+public class DriveErrorTests
+{
+    [Fact]
+    public void DriveErrorMessage_Should_KeepOnlyTheMessage_When_TheBodyIsGoogleJson()
+        => Assert.Equal("File not found: x.", Sijil.Sync.GoogleDrive.GoogleDriveSyncTarget.DriveErrorMessage("{\"error\":{\"code\":404,\"message\":\"File not found: x.\"}}"));
+}

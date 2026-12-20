@@ -94,6 +94,10 @@ public sealed class GoogleAuth(
     public const string DriveReadOnlyScope = "https://www.googleapis.com/auth/drive.readonly";
     public const string BaseScopes = $"{DriveFileScope} openid email";
 
+    /// <summary>Shown when the user signed in but left Drive unticked on Google's consent page.</summary>
+    public const string MissingDriveConsent =
+        "Google ما عطى سِجِل إذن الدرايف. سجّل دخول مرة تانية، وبصفحة Google أشّر على مربع «Google Drive» قبل ما تكمّل.";
+
     private const string AuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
     private const string RevokeEndpoint = "https://oauth2.googleapis.com/revoke";
@@ -204,6 +208,9 @@ public sealed class GoogleAuth(
 
         if (tokens.IsFailed)
             return SijilResult.Failed<string>(tokens.Message);
+
+        if (tokens.Value.Scope is { } grantedScope && !grantedScope.Contains(DriveFileScope, StringComparison.Ordinal))
+            return SijilResult.Failed<string>(MissingDriveConsent);
 
         if (tokens.Value.RefreshToken is not { } refreshToken)
             return SijilResult.Failed<string>("Google ما عطى صلاحية الوصول الدائم.");

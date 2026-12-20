@@ -108,6 +108,10 @@
             @if (Google.HasCredentials)
             {
                 <div class="settings-row"><span class="grow">الحساب</span><span class="small mono muted">@Google.AccountEmail</span><button class="link-btn" @onclick="SignOutAsync">خروج</button></div>
+                @if (Lifecycle.LastSync?.Error == GoogleAuth.MissingDriveConsent)
+                {
+                    <button class="btn primary" disabled="@_busy" @onclick="SignInAgainAsync">سجّل دخول من جديد وأشّر على Drive</button>
+                }
             }
             else
             {
@@ -274,6 +278,12 @@
 
     private async Task SignOutAsync() => await Google.SignOutAsync();
 
+    private async Task SignInAgainAsync()
+    {
+        await Google.SignOutAsync();
+        await SignInAsync();
+    }
+
     private const string LightTheme = "light";
     private const string DarkTheme = "dark";
 
@@ -301,9 +311,9 @@
     private async Task SyncNowAsync()
     {
         _busy = true;
-        var report = await Lifecycle.SyncNowAsync();
+        await Lifecycle.SyncNowAsync();
         _busy = false;
-        _error = report.Error;
+        _error = null;
     }
 
     private static int Int(ChangeEventArgs e, int fallback) => int.TryParse(e.Value?.ToString(), out var v) ? v : fallback;

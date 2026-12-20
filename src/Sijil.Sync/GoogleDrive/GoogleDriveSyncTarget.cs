@@ -261,7 +261,34 @@ public sealed class GoogleDriveSyncTarget(
             return;
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        throw new HttpRequestException($"Google Drive returned {(int)response.StatusCode}: {body}", null, response.StatusCode);
+
+        // Signed in without the Drive permission (unticked on the consent page, or removed later): sign-in has to be redone.
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+            && (body.Contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT", StringComparison.Ordinal)
+                || body.Contains("insufficientPermissions", StringComparison.Ordinal)
+                || response.StatusCode == HttpStatusCode.Unauthorized))
+        {
+            throw new SyncUnavailableException(GoogleAuth.MissingDriveConsent);
+        }
+
+        throw new HttpRequestException($"Google Drive ({(int)response.StatusCode}): {DriveErrorMessage(body)}", null, response.StatusCode);
+    }
+
+    /// <summary>The human part of a Drive error body ("error.message"), or the start of the body.</summary>
+    internal static string DriveErrorMessage(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            if (json.RootElement.TryGetProperty("error", out var error) && error.TryGetProperty("message", out var message))
+                return message.GetString() ?? string.Empty;
+        }
+        catch (JsonException)
+        {
+            // Not JSON: fall through.
+        }
+
+        return body.Length <= 160 ? body : body[..160] + "…";
     }
 
     private static async Task<string> ReadIdAsync(HttpResponseMessage response, CancellationToken cancellationToken)

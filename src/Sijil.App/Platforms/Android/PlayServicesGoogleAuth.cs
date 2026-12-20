@@ -154,6 +154,19 @@ internal sealed class PlayServicesGoogleAuth(HttpClient http, IKeyValueStore sto
             if (string.IsNullOrEmpty(result.AccessToken))
                 return SijilResult.Failed<string>("Google ما عطى صلاحية الوصول.");
 
+            // Google's consent page lets people untick Drive and still continue: then the token can't touch Drive at all.
+            var granted = result.GrantedScopes ?? [];
+            if (!granted.Contains(GoogleAuth.DriveFileScope))
+            {
+                if (!interactive)
+                {
+                    _authorized = false;
+                    store.Set(AuthorizedKey, string.Empty);
+                }
+
+                return SijilResult.Failed<string>(GoogleAuth.MissingDriveConsent);
+            }
+
             _accessToken = result.AccessToken;
             _accessTokenExpires = clock.Now.AddMinutes(45);
 
