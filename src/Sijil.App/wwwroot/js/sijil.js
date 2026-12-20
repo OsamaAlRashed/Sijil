@@ -77,6 +77,26 @@ window.sijil = {
         try { el.setSelectionRange(end, end); } catch { }
     },
 
+    // One player for recitation. Calls back OnAudioEnded / OnAudioError on the component that started it.
+    audio: {
+        el: null, owner: null,
+        play(url, owner) {
+            if (!this.el) {
+                this.el = new Audio();
+                this.el.preload = "auto";
+                this.el.addEventListener("ended", () => this.owner && this.owner.invokeMethodAsync("OnAudioEnded"));
+                this.el.addEventListener("error", () => this.owner && this.owner.invokeMethodAsync("OnAudioError"));
+            }
+            this.owner = owner;
+            this.el.src = url;
+            return this.el.play().then(() => true).catch(() => false);
+        },
+        pause() { if (this.el) this.el.pause(); },
+        resume() { return this.el ? this.el.play().then(() => true).catch(() => false) : false; },
+        stop() { if (this.el) { this.el.pause(); this.el.removeAttribute("src"); this.el.load(); } this.owner = null; },
+        preload(url) { const a = new Audio(); a.preload = "auto"; a.src = url; }
+    },
+
     keepAwake: async on => {
         try {
             if (on && "wakeLock" in navigator) window._sijilLock = await navigator.wakeLock.request("screen");

@@ -92,6 +92,15 @@
         <button type="submit" class="btn">ابدأ هالخطة</button>
         @if (_planSaved) { <span class="small" style="color: var(--teal)">انحفظت ✓</span> }
     </form>
+    <div class="card tight" style="gap: 8px">
+        <div class="field">
+            <label for="reciter">القارئ (لما تسمع آية)</label>
+            <select id="reciter" class="input" value="@Settings.QuranReciter" @onchange="e => Save(() => Settings.QuranReciter = e.Value?.ToString() ?? QuranReciters.Default.Id)">
+                @foreach (var reciter in QuranReciters.All) { <option value="@reciter.Id">@reciter.Name</option> }
+            </select>
+        </div>
+        <span class="small muted">التلاوة بدها إنترنت. النص والتفسير بيشتغلوا بدونه.</span>
+    </div>
 </section>
 
 <section class="col">

@@ -15,27 +15,84 @@ public sealed class WirdService(IEventStore store, IDateTimeProvider dateTimePro
     /// <inheritdoc/>
     public async Task<SijilResult<WirdProgress>> GetProgressAsync(DateOnly date, CancellationToken cancellationToken = default)
     {
-        var plans = await store.ReadAsync<KhatmaPlanned>(QuranStream, cancellationToken);
-        var reads = await store.ReadAsync<WirdRead>(QuranStream, cancellationToken);
+        var events = await store.ReadEventsAsync(QuranStream, cancellationToken);
 
-        var latestPlan = plans.LastOrDefault();
-        var plan = latestPlan is null
+        var undone = events.Select(e => e.Event).OfType<WirdMarkUndone>().Select(u => u.EventId).ToHashSet();
+        var latestPlan = events.LastOrDefault(e => e.Event is KhatmaPlanned);
+        var planned = latestPlan?.Event as KhatmaPlanned;
+        var plan = planned is null
             ? KhatmaPlan.Default(dateTimeProvider.Today)
-            : new KhatmaPlan(latestPlan.Event.PagesPerDay, latestPlan.Event.StartPage, latestPlan.Event.StartedOn);
+            : new KhatmaPlan(planned.PagesPerDay, planned.StartPage, planned.StartedOn);
 
-        // Only reading done since the current plan started counts toward this khatma.
-        var khatmaReads = reads
-            .Where(r => latestPlan is null || r.Envelope.OccurredAt >= latestPlan.Envelope.OccurredAt)
-            .Select(r => r.Event)
+        // Only marks made since the current plan started, and not taken back, count toward this khatma.
+        var marks = events
+            .Where(e => latestPlan is null || e.Envelope.OccurredAt >= latestPlan.Envelope.OccurredAt)
+            .Where(e => !undone.Contains(e.Envelope.Id))
+            .Select(e => e.Event)
+            .Where(e => e is WirdRead or WirdStoppedAt)
             .ToList();
 
-        var nextPage = khatmaReads.Count == 0
-            ? plan.StartPage
-            : Math.Max(plan.StartPage, khatmaReads.Max(r => r.ToPage) + 1);
+        var nextPage = plan.StartPage;
+        var readToday = 0;
+        WirdStoppedAt? lastStop = null;
 
-        var readToday = khatmaReads.Where(r => r.Date == date).Sum(r => r.Pages);
+        foreach (var mark in marks)
+        {
+            switch (mark)
+            {
+                case WirdRead read:
+                    nextPage = Math.Max(nextPage, read.ToPage + 1);
+                    readToday += read.Date == date ? read.Pages : 0;
+                    break;
+                case WirdStoppedAt stop:
+                    nextPage = Math.Max(nextPage, stop.ThroughPage + 1);
+                    readToday += stop.Date == date ? stop.Pages : 0;
+                    lastStop = stop;
+                    break;
+            }
+        }
 
-        return new WirdProgress(plan, nextPage, readToday, plan.DaysToFinish(nextPage));
+        // The bookmark only matters while its page is still the one to read.
+        var bookmark = lastStop is not null && lastStop.Page == nextPage ? new AyahRef(lastStop.Surah, lastStop.Ayah) : null;
+
+        return new WirdProgress(plan, nextPage, readToday, plan.DaysToFinish(nextPage))
+        {
+            Bookmark = bookmark,
+            ResumePage = Math.Min(nextPage, Mushaf.PageCount),
+        };
+    }
+
+    /// <inheritdoc/>
+    public async Task<SijilResult<WirdMark>> StopAtAsync(AyahText ayah, bool endsPage, CancellationToken cancellationToken = default)
+    {
+        var today = dateTimeProvider.Today;
+        var progress = await GetProgressAsync(today, cancellationToken);
+        if (progress.IsFailed)
+            return SijilResult.Failed<WirdMark>(progress.Message);
+
+        var fromPage = progress.Value.NextPage;
+        if (ayah.Page < fromPage)
+            return SijilResult.Failed<WirdMark>($"هالآية بصفحة {ayah.Page}، وإنت واصل للصفحة {fromPage}. إذا كان غلط، تراجع عن آخر علامة.");
+
+        var throughPage = endsPage ? ayah.Page : ayah.Page - 1;
+        var stop = new WirdStoppedAt(today, ayah.Ref.Surah, ayah.Ref.Ayah, ayah.Page, fromPage, throughPage);
+
+        var appended = await store.AppendAsync(stop, cancellationToken);
+        if (appended.IsFailed)
+            return SijilResult.Failed<WirdMark>(appended.Message);
+
+        var after = await GetProgressAsync(today, cancellationToken);
+        return after.Map(p => new WirdMark(p, appended.Value.Id));
+    }
+
+    /// <inheritdoc/>
+    public async Task<SijilResult<WirdProgress>> UndoAsync(Guid undoId, CancellationToken cancellationToken = default)
+    {
+        var appended = await store.AppendAsync(new WirdMarkUndone(undoId), cancellationToken);
+        if (appended.IsFailed)
+            return SijilResult.Failed<WirdProgress>(appended.Message);
+
+        return await GetProgressAsync(dateTimeProvider.Today, cancellationToken);
     }
 
     /// <inheritdoc/>

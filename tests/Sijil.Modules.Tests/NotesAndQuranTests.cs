@@ -101,6 +101,66 @@ public class WirdTests
         Assert.True(result.IsFailed);
     }
 
+    private static AyahText Ayah(int surah, int ayah, int page) => new(new AyahRef(surah, ayah), "…", null, page, 1);
+
+    [Fact]
+    public async Task StopAtAsync_Should_BookmarkTheAyah_And_CountOnlyFinishedPages_When_StoppingMidPage()
+    {
+        // Arrange
+        var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(pagesPerDay: 5, startPage: 47);
+
+        // Act
+        var mark = await sut.StopAtAsync(Ayah(2, 260, 49), endsPage: false);
+
+        // Assert
+        Assert.Equal(49, mark.Value!.Progress.NextPage);
+        Assert.Equal(2, mark.Value.Progress.PagesReadToday);
+        Assert.Equal(new AyahRef(2, 260), mark.Value.Progress.Bookmark);
+        Assert.Equal(49, mark.Value.Progress.ResumePage);
+        Assert.Equal(51, mark.Value.Progress.TodayEndPage);
+    }
+
+    [Fact]
+    public async Task StopAtAsync_Should_CountThePage_When_TheAyahEndsIt()
+    {
+        var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(5, 47);
+
+        var mark = await sut.StopAtAsync(Ayah(2, 265, 49), endsPage: true);
+
+        Assert.Equal(50, mark.Value!.Progress.NextPage);
+        Assert.Equal(3, mark.Value.Progress.PagesReadToday);
+        Assert.Null(mark.Value.Progress.Bookmark);
+    }
+
+    [Fact]
+    public async Task UndoAsync_Should_PutTheKhatmaBack_When_AMarkWasAMistake()
+    {
+        // Arrange
+        var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(5, 47);
+        await sut.StopAtAsync(Ayah(2, 250, 48), endsPage: false);
+        var mistake = await sut.StopAtAsync(Ayah(3, 10, 52), endsPage: false);
+
+        // Act
+        var progress = await sut.UndoAsync(mistake.Value!.UndoId);
+
+        // Assert
+        Assert.Equal(48, progress.Value!.NextPage);
+        Assert.Equal(new AyahRef(2, 250), progress.Value.Bookmark);
+        Assert.Equal(1, progress.Value.PagesReadToday);
+    }
+
+    [Fact]
+    public async Task StopAtAsync_Should_Refuse_AnAyahBehindWhereTheUserIs()
+    {
+        var sut = ModuleHost.Create(Now).Services.GetRequiredService<IWirdService>();
+        await sut.PlanAsync(5, 100);
+
+        Assert.True((await sut.StopAtAsync(Ayah(2, 10, 3), endsPage: false)).IsFailed);
+    }
+
     [Fact]
     public void KhatmaPlan_ShouldComputeDaysToFinish()
         => Assert.Equal(151, new KhatmaPlan(4, 1, new DateOnly(2026, 12, 1)).DaysToFinish(1));

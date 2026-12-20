@@ -246,61 +246,92 @@ textarea.input { resize: vertical; line-height: 1.7; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* ── Mushaf: framed paper pages like a printed copy; the text is sized to fit, nothing scrolls ── */
-@font-face { font-family: "Amiri Quran"; font-weight: 400; src: url("../fonts/amiri-quran-400.woff2") format("woff2"); }
+/* ── Mushaf: reads like a printed Madinah copy. Uthmani Hafs font (KFGQPC), numbered ayah circles,
+      ornamented surah headings; the text is sized to fit the page, nothing scrolls. ── */
+@font-face { font-family: "KFGQPC Hafs"; font-weight: 400; src: url("../fonts/kfgqpc-uthmanic-hafs.otf") format("opentype"); font-display: block; }
 
 .mushaf {
-    --paper: #FBF6E8; --paper-edge: #EFE4C8; --ink-q: #1E1A14; --frame: #B08D4C; --frame-2: #2F6B57; --head: #6B5A3A;
-    position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--ink);
+    --paper: #FDFBF5; --paper-edge: #F1EBDD; --ink-q: #111111; --q-green: #2E8B6A; --q-green-soft: #E7F4EE; --head: #7A7466; --q-mark: #B9862F;
+    position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--paper);
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-:root:not([data-theme="light"]) .mushaf { --paper: #1C1913; --paper-edge: #29241A; --ink-q: #EDE3CC; --frame: #9C7C42; --frame-2: #4F9C82; --head: #B9A47A; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .mushaf { --paper: #FBF6E8; --paper-edge: #EFE4C8; --ink-q: #1E1A14; --frame: #B08D4C; --frame-2: #2F6B57; --head: #6B5A3A; } }
+:root:not([data-theme="light"]) .mushaf { --paper: #14130F; --paper-edge: #1C1A15; --ink-q: #ECE6D8; --q-green: #5CC29C; --q-green-soft: #18302A; --head: #9C9585; --q-mark: #D9A748; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .mushaf { --paper: #FDFBF5; --paper-edge: #F1EBDD; --ink-q: #111111; --q-green: #2E8B6A; --q-green-soft: #E7F4EE; --head: #7A7466; --q-mark: #B9862F; } }
 
-.mushaf-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; min-height: 50px; }
-.mushaf-bar .icon-btn.ghost { width: 36px; height: 36px; background: transparent; border-color: transparent; }
+.mushaf-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; min-height: 48px; color: var(--ink-q); }
+.mushaf-bar .muted { color: var(--head); }
+.mushaf-bar .icon-btn.ghost { width: 36px; height: 36px; background: transparent; border-color: transparent; color: var(--ink-q); }
 .mushaf-bar .icon-btn.ghost svg { width: 20px; }
+.mushaf-bar .link-btn { color: var(--q-green); }
 .mushaf.bare .mushaf-bar { display: none; }
+.wird-chip { font-size: 13px; padding: 4px 12px; border-radius: 999px; background: var(--q-green-soft); color: var(--q-green); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wird-chip.done { background: color-mix(in srgb, var(--q-mark) 18%, transparent); color: var(--q-mark); }
 
-.mushaf-body { flex: 1 1 auto; min-height: 0; padding: 4px 10px 8px; display: flex; gap: 0; justify-content: center; }
-.mushaf.bare .mushaf-body { padding-top: 10px; padding-bottom: 10px; }
-.mushaf-body.spread { padding-inline: 18px; }
-
+.mushaf-body { flex: 1 1 auto; min-height: 0; padding: 0 6px 4px; display: flex; justify-content: center; }
+.mushaf-body.spread { gap: 0; padding-inline: 16px; }
 .mushaf-page {
-    flex: 1 1 0; max-width: 640px; min-width: 0; height: 100%; display: flex; flex-direction: column;
-    background: radial-gradient(ellipse at 50% 40%, var(--paper) 60%, var(--paper-edge) 130%);
-    color: var(--ink-q); border-radius: 6px; padding: 10px;
-    box-shadow: 0 1px 0 var(--paper-edge), 0 8px 24px rgb(0 0 0 / 0.28);
-    position: relative;
+    flex: 1 1 0; max-width: 680px; min-width: 0; height: 100%; display: flex; flex-direction: column; color: var(--ink-q);
+    background: linear-gradient(90deg, var(--paper-edge), var(--paper) 6%, var(--paper) 94%, var(--paper-edge));
 }
-.mushaf-body.spread .mushaf-page:first-child { border-radius: 6px 2px 2px 6px; box-shadow: inset -14px 0 18px -14px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.28); }
-.mushaf-body.spread .mushaf-page:last-child { border-radius: 2px 6px 6px 2px; box-shadow: inset 14px 0 18px -14px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.28); }
+.mushaf-body.spread .mushaf-page:first-child { box-shadow: inset -12px 0 14px -12px rgb(0 0 0 / 0.25); }
+.mushaf-body.spread .mushaf-page:last-child { box-shadow: inset 12px 0 14px -12px rgb(0 0 0 / 0.25); }
 
-/* The double frame of a printed page: a gold rule, a gap, a green rule. */
-.mushaf-page::before { content: ""; position: absolute; inset: 7px; border: 2px solid var(--frame); border-radius: 4px; pointer-events: none; }
-.mushaf-page::after { content: ""; position: absolute; inset: 12px; border: 1px solid var(--frame-2); border-radius: 2px; pointer-events: none; opacity: 0.8; }
+/* Header and page number in the UI font: the mushaf font turns digits into ayah ornaments. */
+.mushaf-head { display: flex; justify-content: space-between; padding: 4px 14px 2px; font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; font-size: 13px; color: var(--head); flex: 0 0 auto; }
+.mushaf-foot { flex: 0 0 auto; display: flex; justify-content: center; padding: 0 0 4px; font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; font-size: 13px; color: var(--head); }
 
-.mushaf-head { display: flex; justify-content: space-between; padding: 8px 16px 2px; font-family: var(--quran); font-size: 14px; color: var(--head); flex: 0 0 auto; }
-.mushaf-foot { flex: 0 0 auto; display: flex; justify-content: center; padding: 0 0 6px; }
-.mushaf-foot span { font-family: var(--quran); font-size: 14px; color: var(--head); min-width: 38px; text-align: center; padding: 1px 10px;
-    border: 1px solid var(--frame); border-radius: 999px; background: color-mix(in srgb, var(--frame) 10%, transparent); }
+.mushaf-text { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 0 8px; }
+.mushaf-flow { font-family: "KFGQPC Hafs", var(--quran); line-height: 1.78; text-align: justify; text-align-last: center; word-spacing: 0.03em; }
 
-.mushaf-text { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 2px 18px; }
-.mushaf-flow { font-family: "Amiri Quran", var(--quran); line-height: 2.05; text-align: justify; text-align-last: center; word-spacing: 0.02em; }
+.ayah-run { cursor: pointer; border-radius: 6px; transition: background 120ms; -webkit-tap-highlight-color: transparent; }
+.ayah-run.selected { background: color-mix(in srgb, var(--q-green) 16%, transparent); }
+.ayah-run.playing { background: color-mix(in srgb, var(--q-mark) 22%, transparent); }
+.ayah-num {
+    display: inline-flex; align-items: center; justify-content: center; vertical-align: 0.12em; margin: 0 0.18em;
+    min-width: 1.28em; height: 1.28em; padding: 0 0.12em; border-radius: 999px; border: 0.07em solid var(--q-green);
+    background: var(--q-green-soft); color: var(--q-green); font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+    font-size: 0.56em; line-height: 1; font-weight: 600;
+}
 
-.surah-head { display: block; text-align: center; margin: 0.25em 0 0.15em; padding: 0.08em 0; font-size: 0.86em; line-height: 1.7;
-    border: 1.5px solid var(--frame); border-radius: 6px; outline: 1px solid var(--frame-2); outline-offset: -5px;
-    background: color-mix(in srgb, var(--frame-2) 12%, transparent); color: var(--frame-2); }
-.surah-head span { font-family: var(--quran); }
-.basmala { display: block; text-align: center; text-align-last: center; }
-.ayah-run.selected { background: color-mix(in srgb, var(--frame) 26%, transparent); border-radius: 6px; }
-.ayah-end { all: unset; cursor: pointer; color: var(--frame-2); font-family: "Amiri Quran", var(--quran); padding: 0 0.08em; }
+/* Surah heading: an ornamented band with the name in a pointed cartouche, as in the printed copy. */
+.surah-head {
+    display: flex; align-items: center; justify-content: center; margin: 0.2em 0 0.05em; height: 1.6em;
+    border: 0.05em solid var(--q-green); outline: 0.03em solid var(--q-green); outline-offset: 0.08em; background-color: var(--q-green-soft);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='28' viewBox='0 0 56 28'%3E%3Cg fill='none' stroke='%232E8B6A' stroke-width='1.2'%3E%3Ccircle cx='14' cy='14' r='9'/%3E%3Ccircle cx='42' cy='14' r='9'/%3E%3Cpath d='M14 5c6 4 6 14 0 18M14 5c-6 4-6 14 0 18M42 5c6 4 6 14 0 18M42 5c-6 4-6 14 0 18M23 14h10'/%3E%3C/g%3E%3Cg fill='%232E8B6A'%3E%3Cpath d='M28 8c3 2 3 10 0 12c-3-2-3-10 0-12z'/%3E%3Ccircle cx='14' cy='14' r='2.2'/%3E%3Ccircle cx='42' cy='14' r='2.2'/%3E%3Cpath d='M0 14c3-2 5-2 5 0c0 2-2 2-5 0zM56 14c-3-2-5-2-5 0c0 2 2 2 5 0z'/%3E%3C/g%3E%3C/svg%3E"); background-size: auto 78%; background-repeat: repeat-x; background-position: center;
+}
+.surah-name {
+    font-size: 0.8em; line-height: 1.75; padding: 0 2.8em; color: var(--ink-q); background: var(--paper);
+    clip-path: polygon(1.1em 0, calc(100% - 1.1em) 0, 100% 50%, calc(100% - 1.1em) 100%, 1.1em 100%, 0 50%);
+    outline: none; position: relative;
+}
+.basmala { display: block; text-align: center; text-align-last: center; font-size: 0.9em; }
+
+.bookmark-flag {
+    display: inline-block; font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; font-size: 0.4em; vertical-align: 0.6em;
+    color: #fff; background: var(--q-mark); padding: 0.1em 0.6em; border-radius: 0.3em; margin-inline-end: 0.3em;
+}
+.wird-end {
+    display: flex; align-items: center; gap: 0.6em; margin: 0.15em 0; font-family: "IBM Plex Sans Arabic", system-ui, sans-serif;
+    font-size: 0.42em; line-height: 1.6; color: var(--q-mark); text-align-last: auto;
+}
+.wird-end::before, .wird-end::after { content: ""; flex: 1; border-top: 1.5px dashed var(--q-mark); }
+
+.player-bar, .toast {
+    position: fixed; inset-inline: 12px; bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 43; display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+.toast { bottom: calc(118px + env(safe-area-inset-bottom)); }
+.mushaf.bare .player-bar { bottom: calc(14px + env(safe-area-inset-bottom)); }
+.mushaf.bare .toast { bottom: calc(72px + env(safe-area-inset-bottom)); }
+.player-bar .icon-btn { width: 38px; height: 38px; }
+.player-bar .icon-btn svg { width: 18px; }
+.sheet-ayah { font-family: "KFGQPC Hafs", var(--quran); font-size: 24px; line-height: 2; margin: 0; }
 
 /* Turning: the new page slides in from the side a printed page would. */
-.mushaf-page.turn-next { animation: mushaf-in-left 240ms ease-out; }
-.mushaf-page.turn-prev { animation: mushaf-in-right 240ms ease-out; }
-@keyframes mushaf-in-left { from { transform: translateX(-12%); opacity: 0.2; } to { transform: none; opacity: 1; } }
-@keyframes mushaf-in-right { from { transform: translateX(12%); opacity: 0.2; } to { transform: none; opacity: 1; } }
+.mushaf-page.turn-next { animation: mushaf-in-left 220ms ease-out; }
+.mushaf-page.turn-prev { animation: mushaf-in-right 220ms ease-out; }
+@keyframes mushaf-in-left { from { transform: translateX(-10%); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@keyframes mushaf-in-right { from { transform: translateX(10%); opacity: 0.3; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mushaf-page.turn-next, .mushaf-page.turn-prev { animation: none; } }
 
 .btn.small-btn { height: 36px; padding: 0 16px; font-size: 14px; }

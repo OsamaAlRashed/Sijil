@@ -80,6 +80,9 @@ public sealed class AppSettings(
 
     public bool ClaudeInbox { get => Bool("claude.inbox", false); set => Set("claude.inbox", value); }
 
+    /// <summary>The reciter for listening to an ayah (see <see cref="QuranReciters"/>).</summary>
+    public string QuranReciter { get => store.Get("quran.reciter", QuranReciters.Default.Id); set => store.Set("quran.reciter", value); }
+
     /// <summary>"light", "dark", or empty to follow the system.</summary>
     public string Theme { get => store.Get("ui.theme", string.Empty); set => store.Set("ui.theme", value); }
 

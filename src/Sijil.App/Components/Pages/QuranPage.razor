@@ -45,11 +45,10 @@
 
     @if (_wholePage)
     {
-        <MushafView Page="_page" SurahOf="SurahOf"
+        <MushafView Page="_page" SurahOf="SurahOf" Progress="_progress"
                     OnTurn="d => GoToAsync(_page + d)"
                     OnClose="() => SetPageMode(false)"
-                    CanMarkRead="_page >= progress.NextPage - 1 && !_busy"
-                    OnMarkRead="ReadUntilAsync" />
+                    OnProgressChanged="p => _progress = p" />
     }
     else
     {
@@ -113,7 +112,7 @@
         _wholePage = Settings.QuranPageMode;
         _surahs = await Text.GetSurahsAsync();
         await LoadAsync();
-        await GoToAsync(Math.Min(604, _progress?.NextPage ?? 1));
+        await GoToAsync(_progress?.ResumePage ?? 1);
     }
 
     private async Task LoadAsync()

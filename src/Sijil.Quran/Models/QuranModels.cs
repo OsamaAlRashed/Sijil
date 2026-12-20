@@ -51,6 +51,15 @@ public sealed record WirdProgress(
     int PagesReadToday,
     int DaysRemaining)
 {
+    /// <summary>The ayah the user stopped at, when it's inside a page they haven't finished (where to pick up).</summary>
+    public AyahRef? Bookmark { get; init; }
+
+    /// <summary>The page the bookmark is on, or <see cref="NextPage"/>: where reading resumes.</summary>
+    public int ResumePage { get; init; }
+
+    /// <summary>The last page of today's portion: where today started plus the pages a day, minus one.</summary>
+    public int TodayEndPage => Math.Min(Mushaf.PageCount, NextPage - PagesReadToday + Plan.PagesPerDay - 1);
+
     public int PagesReadInKhatma => NextPage - Plan.StartPage;
 
     public bool IsTodayDone => PagesReadToday >= Plan.PagesPerDay;
@@ -59,6 +68,9 @@ public sealed record WirdProgress(
 
     public double Percent => Math.Round(100.0 * (NextPage - 1) / Mushaf.PageCount, 1);
 }
+
+/// <summary>A reading mark that was just recorded, with the id that takes it back.</summary>
+public sealed record WirdMark(WirdProgress Progress, Guid UndoId);
 
 /// <summary>
 /// An ayah's text with its tafsir, from the bundled offline data.

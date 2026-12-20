@@ -1,15 +1,27 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject IQuranTextSource Text
+@inject IWirdService Wird
+@inject AppSettings Settings
 
-@* The mushaf: a framed page of paper like a printed copy, sized so the whole page shows with no scrolling.
-   On a wide screen (tablet or laptop) two facing pages, the odd one on the right, as in a printed mushaf.
-   Swipe to turn, tap to hide or show the bars, tap an ayah's number for its tafsir. *@
+@* The mushaf, as a printed Madinah copy reads: the Uthmani Hafs font, numbered ayah circles, ornamented surah
+   headings, the page sized to fit with no scrolling. Two facing pages on a wide screen.
+   Tap an ayah for its tafsir, to stop there ("وقفت هون", with undo) or to hear it. Tap anywhere else to hide the bars.
+   The bookmark and the end of today's wird are marked on the page. *@
 
 <div class="mushaf @(_chrome ? null : "bare")" role="dialog" aria-label="المصحف">
     <header class="mushaf-bar">
-        <button class="icon-btn ghost" aria-label="سكّر" @onclick="OnClose"><Icon Name="close" /></button>
-        <span class="small">@Title</span>
+        <button class="icon-btn ghost" aria-label="سكّر" @onclick="StopAndClose"><Icon Name="close" /></button>
+        @if (Progress is { } p)
+        {
+            <span class="wird-chip @(p.IsTodayDone ? "done" : null)">
+                ورد اليوم @ToArabicDigits(Math.Min(p.PagesReadToday, p.Plan.PagesPerDay))/@ToArabicDigits(p.Plan.PagesPerDay)
+                @if (!p.IsTodayDone)
+                {
+                    <span class="muted"> · لآخر ص @ToArabicDigits(p.TodayEndPage)</span>
+                }
+            </span>
+        }
         <span class="mono small muted">@(_pages.Count == 2 ? $"{_pages[1].Number}–{_pages[0].Number}" : $"ص {Page}")</span>
     </header>
 
@@ -18,25 +30,38 @@
         {
             <article class="mushaf-page @_turn" @key="sheet.Number" aria-label="صفحة @sheet.Number">
                 <div class="mushaf-head">
-                    <span>@(sheet.Ayat.Count == 0 ? "" : "سورة " + SurahOf(sheet.Ayat[^1].Ref.Surah))</span>
-                    <span>@(sheet.Ayat.Count == 0 ? "" : "الجزء " + ToArabicDigits(sheet.Ayat[0].Juz))</span>
+                    <span>الجزء @(sheet.Ayat.Count == 0 ? "" : ToArabicDigits(sheet.Ayat[0].Juz))</span>
+                    <span>@(sheet.Ayat.Count == 0 ? "" : "سُورَةُ " + SurahOf(sheet.Ayat[^1].Ref.Surah))</span>
                 </div>
 
                 <div class="mushaf-text" data-fit>
                     <div class="mushaf-flow">
-                        @foreach (var ayah in sheet.Ayat)
+                        @for (var i = 0; i < sheet.Ayat.Count; i++)
                         {
+                            var ayah = sheet.Ayat[i];
+                            var endsPage = i == sheet.Ayat.Count - 1;
+
                             @if (ayah.Ref.Ayah == 1)
                             {
-                                <span class="surah-head"><span>سُورَةُ @SurahOf(ayah.Ref.Surah)</span></span>
+                                <span class="surah-head"><span class="surah-name">سُورَةُ @SurahOf(ayah.Ref.Surah)</span></span>
                                 @if (ayah.Ref.Surah is not 1 and not 9)
                                 {
                                     <span class="basmala">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span>
                                 }
                             }
-                            <span class="@(_selected == ayah.Ref ? "ayah-run selected" : "ayah-run")">@ayah.Text</span>
-                            <button class="ayah-end" aria-label="تفسير الآية @ayah.Ref.Ayah" @onclick="() => Select(ayah)" @onclick:stopPropagation="true">&#x06DD;@ToArabicDigits(ayah.Ref.Ayah)</button>
+
+                            @if (Progress?.Bookmark == ayah.Ref)
+                            {
+                                <span class="bookmark-flag">وقفت هون</span>
+                            }
+
+                            <span class="@AyahClass(ayah)" @onclick="() => Select(ayah, endsPage)" @onclick:stopPropagation="true">@ForFont(ayah.Text)<span class="ayah-num" aria-label="الآية @ayah.Ref.Ayah">@ToArabicDigits(ayah.Ref.Ayah)</span></span>
                             @(" ")
+
+                            @if (endsPage && Progress is { IsTodayDone: false } today && sheet.Number == today.TodayEndPage)
+                            {
+                                <span class="wird-end">نهاية ورد اليوم</span>
+                            }
                         }
                     </div>
                 </div>
@@ -46,26 +71,49 @@
         }
     </div>
 
+    @if (_playing is { } playing)
+    {
+        <div class="player-bar" role="region" aria-label="التلاوة">
+            <button class="icon-btn" aria-label="@(_paused ? "كمّل" : "وقّف مؤقتاً")" @onclick="TogglePauseAsync"><Icon Name="@(_paused ? "play" : "pause")" /></button>
+            <span class="grow small">@SurahOf(playing.Surah) · @ToArabicDigits(playing.Ayah) · <span class="muted">@QuranReciters.Find(Settings.QuranReciter).Name</span></span>
+            <button class="link-btn small" @onclick="StopAudioAsync">إيقاف</button>
+        </div>
+    }
+
+    @if (_toast is { } toast)
+    {
+        <div class="toast" role="status">
+            <span class="grow small">@toast.Text</span>
+            @if (toast.UndoId is { } undoId)
+            {
+                <button class="link-btn" @onclick="() => UndoAsync(undoId)">تراجع</button>
+            }
+        </div>
+    }
+
     <footer class="mushaf-bar">
         <button class="link-btn" disabled="@(LastPage >= 604)" @onclick="() => Turn(1)">‹ التالية</button>
-        @if (CanMarkRead)
-        {
-            <button class="btn quran small-btn" @onclick="() => OnMarkRead.InvokeAsync(LastPage)">وقفت هون</button>
-        }
+        <span class="small muted">اضغط على آية للشرح أو لتوقف عندها</span>
         <button class="link-btn" disabled="@(FirstPage <= 1)" @onclick="() => Turn(-1)">السابقة ›</button>
     </footer>
 
-    @if (_tafsir is { } shown)
+    @if (_selected is { } shown)
     {
-        <div class="sheet-backdrop" @onclick="CloseTafsir"></div>
+        <div class="sheet-backdrop" @onclick="CloseSheet"></div>
         <section class="bottom-sheet" aria-live="polite">
             <div class="row between small">
-                <span style="color: var(--purple); font-weight: 600">@SurahOf(shown.Ref.Surah) · @shown.Ref.Ayah</span>
-                <a class="row" style="gap: 6px; color: var(--purple)" href="notes/new?ayah=@shown.Ref.Surah:@shown.Ref.Ayah"><span style="width: 16px"><Icon Name="pen" /></span>تأمّل</a>
+                <span style="color: var(--q-green); font-weight: 600">سورة @SurahOf(shown.Ayah.Ref.Surah) · الآية @ToArabicDigits(shown.Ayah.Ref.Ayah)</span>
+                <button class="link-btn small" @onclick="CloseSheet">سكّر</button>
             </div>
-            <p class="ayah" style="font-size: 21px">@shown.Text</p>
-            <p class="tafsir">@(string.IsNullOrWhiteSpace(shown.Tafsir) ? "ما في شرح لهالآية." : shown.Tafsir)</p>
-            <span class="small muted">التفسير الميسّر</span>
+            <p class="sheet-ayah">@ForFont(shown.Ayah.Text)</p>
+            <div class="row" style="gap: 8px; flex-wrap: wrap">
+                <button class="btn quran grow" disabled="@_busy" @onclick="StopHereAsync">وقفت هون</button>
+                <button class="btn grow" @onclick="() => PlayAsync(shown.Ayah.Ref, continuous: false)">استمع</button>
+                <button class="btn grow" @onclick="() => PlayAsync(shown.Ayah.Ref, continuous: true)">اقرأ من هون</button>
+            </div>
+            <h3 class="small muted" style="margin: 4px 0 0">التفسير الميسّر</h3>
+            <p class="tafsir">@(string.IsNullOrWhiteSpace(shown.Ayah.Tafsir) ? "ما في شرح لهالآية." : shown.Ayah.Tafsir)</p>
+            <a class="row small" style="gap: 6px; color: var(--purple)" href="notes/new?ayah=@shown.Ayah.Ref.Surah:@shown.Ayah.Ref.Ayah"><span style="width: 16px"><Icon Name="pen" /></span>اكتب تأمّل</a>
         </section>
     }
 </div>
@@ -76,34 +124,42 @@
 
     [Parameter, EditorRequired] public Func<int, string> SurahOf { get; set; } = n => n.ToString();
 
+    /// <summary>Where the khatma stands: the bookmark, today's count and where today's wird ends.</summary>
+    [Parameter] public WirdProgress? Progress { get; set; }
+
     /// <summary>Asks for another page: the number of pages to move (negative is back).</summary>
     [Parameter] public EventCallback<int> OnTurn { get; set; }
 
     [Parameter] public EventCallback OnClose { get; set; }
 
-    /// <summary>"وقفت هون": gets the last page on screen.</summary>
-    [Parameter] public EventCallback<int> OnMarkRead { get; set; }
-
-    [Parameter] public bool CanMarkRead { get; set; }
+    /// <summary>A mark was made or taken back: the page should take the new progress.</summary>
+    [Parameter] public EventCallback<WirdProgress> OnProgressChanged { get; set; }
 
     private sealed record MushafPage(int Number, IReadOnlyList<AyahText> Ayat);
+
+    private sealed record Selection(AyahText Ayah, bool EndsPage);
+
+    private sealed record Toast(string Text, Guid? UndoId);
 
     private ElementReference _body;
     private DotNetObjectReference<MushafView>? _self;
     private List<MushafPage> _pages = [];
-    private bool _chrome = true, _fit, _wide;
+    private bool _chrome = true, _fit, _wide, _busy, _paused, _continuous, _playFirstAfterLoad;
     private int _loadedFor, _lastPage;
     private string? _turn;
-    private AyahRef? _selected;
-    private AyahText? _tafsir;
+    private Selection? _selected;
+    private AyahRef? _playing;
+    private Toast? _toast;
+    private CancellationTokenSource? _toastTimer;
 
     private int FirstPage => _pages.Count == 0 ? Page : _pages.Min(p => p.Number);
 
     private int LastPage => _pages.Count == 0 ? Page : _pages.Max(p => p.Number);
 
-    private string Title => _pages.Count == 0 || _pages[0].Ayat.Count == 0
-        ? string.Empty
-        : $"سورة {SurahOf(_pages[0].Ayat[0].Ref.Surah)} · الجزء {_pages[0].Ayat[0].Juz}";
+    private string AyahClass(AyahText ayah)
+        => "ayah-run"
+           + (_selected?.Ayah.Ref == ayah.Ref ? " selected" : null)
+           + (_playing == ayah.Ref ? " playing" : null);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -125,9 +181,14 @@
             pages.Add(new MushafPage(number, await Text.GetPageAsync(number)));
 
         _pages = pages;
-        _tafsir = null;
         _selected = null;
         _fit = true;
+
+        if (_playFirstAfterLoad && _pages.Count > 0 && _pages[0].Ayat.Count > 0)
+        {
+            _playFirstAfterLoad = false;
+            await PlayAsync(_pages[0].Ayat[0].Ref, continuous: true);
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -150,7 +211,7 @@
         if (_fit && _pages.Count > 0)
         {
             _fit = false;
-            await JS.InvokeVoidAsync("sijil.fitPages", _body, 14, 44);
+            await JS.InvokeVoidAsync("sijil.fitPages", _body, 16, 48);
         }
     }
 
@@ -174,14 +235,14 @@
     private async Task Turn(int direction)
     {
         var step = _pages.Count == 2 ? 2 : 1;
-        var target = (direction > 0 ? LastPage + 1 : FirstPage - step);
+        var target = direction > 0 ? LastPage + 1 : FirstPage - step;
         if (target is >= 1 and <= 604)
             await OnTurn.InvokeAsync(target - Page);
     }
 
     private void ToggleChrome()
     {
-        if (_tafsir is not null)
+        if (_selected is not null)
             return;
 
         _chrome = !_chrome;
@@ -189,26 +250,180 @@
         _fit = true;
     }
 
-    private void Select(AyahText ayah)
+    private void Select(AyahText ayah, bool endsPage)
     {
-        _selected = ayah.Ref;
-        _tafsir = ayah;
+        _selected = new Selection(ayah, endsPage);
         _turn = null;
     }
 
-    private void CloseTafsir()
+    private void CloseSheet() => _selected = null;
+
+    #region Reading marks
+
+    private async Task StopHereAsync()
     {
-        _tafsir = null;
+        if (_selected is not { } selection)
+            return;
+
+        _busy = true;
+        var mark = await Wird.StopAtAsync(selection.Ayah, selection.EndsPage);
+        _busy = false;
         _selected = null;
+
+        if (mark.IsFailed)
+        {
+            ShowToast(mark.Message, null);
+            return;
+        }
+
+        var p = mark.Value.Progress;
+        ShowToast(
+            $"وقفت عند {SurahOf(selection.Ayah.Ref.Surah)} {ToArabicDigits(selection.Ayah.Ref.Ayah)} · ورد اليوم {ToArabicDigits(Math.Min(p.PagesReadToday, p.Plan.PagesPerDay))}/{ToArabicDigits(p.Plan.PagesPerDay)}"
+            + (p.IsTodayDone ? " · خلّصت ورد اليوم" : string.Empty),
+            mark.Value.UndoId);
+
+        await OnProgressChanged.InvokeAsync(p);
     }
+
+    private async Task UndoAsync(Guid undoId)
+    {
+        var undone = await Wird.UndoAsync(undoId);
+        ShowToast(undone.IsSucceeded ? "رجّعت العلامة متل ما كانت." : undone.Message, null);
+
+        if (undone.IsSucceeded)
+            await OnProgressChanged.InvokeAsync(undone.Value);
+    }
+
+    private void ShowToast(string text, Guid? undoId)
+    {
+        _toastTimer?.Cancel();
+        _toastTimer = new CancellationTokenSource();
+        _toast = new Toast(text, undoId);
+
+        var token = _toastTimer.Token;
+        _ = Task.Delay(TimeSpan.FromSeconds(undoId is null ? 4 : 10), token).ContinueWith(
+            t =>
+            {
+                if (!t.IsCanceled)
+                    InvokeAsync(() => { _toast = null; StateHasChanged(); });
+            },
+            TaskScheduler.Default);
+    }
+
+    #endregion
+
+    #region Recitation
+
+    private async Task PlayAsync(AyahRef ayah, bool continuous)
+    {
+        _continuous = continuous;
+        _selected = null;
+        _paused = false;
+        _playing = ayah;
+
+        var started = await JS.InvokeAsync<bool>("sijil.audio.play", QuranReciters.AyahUrl(Settings.QuranReciter, ayah.Surah, ayah.Ayah), _self);
+        if (!started)
+        {
+            _playing = null;
+            ShowToast("ما قدرت شغّل التلاوة. التلاوة بدها إنترنت.", null);
+        }
+        else if (continuous && NextAyah(ayah) is { } next)
+        {
+            await JS.InvokeVoidAsync("sijil.audio.preload", QuranReciters.AyahUrl(Settings.QuranReciter, next.Surah, next.Ayah));
+        }
+    }
+
+    /// <summary>The ayah after <paramref name="ayah"/> on the pages on screen, or null at the end of the last one.</summary>
+    private AyahRef? NextAyah(AyahRef ayah)
+    {
+        var all = _pages.SelectMany(p => p.Ayat).Select(a => a.Ref).ToList();
+        var index = all.IndexOf(ayah);
+        return index >= 0 && index + 1 < all.Count ? all[index + 1] : null;
+    }
+
+    [JSInvokable]
+    public Task OnAudioEnded() => InvokeAsync(async () =>
+    {
+        if (_playing is not { } current || !_continuous)
+        {
+            _playing = null;
+            StateHasChanged();
+            return;
+        }
+
+        if (NextAyah(current) is { } next)
+        {
+            await PlayAsync(next, continuous: true);
+        }
+        else if (LastPage < 604)
+        {
+            // End of the pages on screen: turn, and carry on from the first ayah there.
+            _playFirstAfterLoad = true;
+            await Turn(1);
+        }
+        else
+        {
+            _playing = null;
+        }
+
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task OnAudioError() => InvokeAsync(() =>
+    {
+        _playing = null;
+        ShowToast("ما قدرت شغّل التلاوة. تأكد من الإنترنت.", null);
+        StateHasChanged();
+    });
+
+    private async Task TogglePauseAsync()
+    {
+        if (_paused)
+        {
+            await JS.InvokeAsync<bool>("sijil.audio.resume");
+            _paused = false;
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("sijil.audio.pause");
+            _paused = true;
+        }
+    }
+
+    private async Task StopAudioAsync()
+    {
+        await JS.InvokeVoidAsync("sijil.audio.stop");
+        _playing = null;
+        _paused = false;
+    }
+
+    private async Task StopAndClose()
+    {
+        if (_playing is not null)
+            await StopAudioAsync();
+
+        await OnClose.InvokeAsync();
+    }
+
+    #endregion
+
+    /// <summary>
+    /// The KFGQPC Hafs font has no small low meem (U+06ED, the iqlab mark under a kasra): it draws a placeholder circle.
+    /// Its small high meem (U+06E2) is the same sign above the letter, so that's shown instead.
+    /// </summary>
+    private static string ForFont(string text) => text.Replace('\u06ED', '\u06E2');
 
     private static string ToArabicDigits(int number)
         => string.Concat(number.ToString(CultureInfo.InvariantCulture).Select(c => (char)('\u0660' + (c - '0'))));
 
     public async ValueTask DisposeAsync()
     {
+        _toastTimer?.Cancel();
+
         try
         {
+            await JS.InvokeVoidAsync("sijil.audio.stop");
             await JS.InvokeVoidAsync("sijil.unwatchPage", _body);
             await JS.InvokeVoidAsync("sijil.keepAwake", false);
         }
