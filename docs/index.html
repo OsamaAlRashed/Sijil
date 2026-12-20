@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سِجِل · Sijil</title>
+<meta name="description" content="Sijil (سِجِل) is a personal day organizer: prayer times and reminders, appointments, tasks, repeating reminders, notes, daily Quran reading with tafsir, and daily reports. Data stays on your device and in your own Google Drive.">
+<style>
+  :root { --ink:#0E1316; --surface:#161D21; --line:#26323A; --text:#E8E4DA; --muted:#9AA5A8; --teal:#5FD0B0; --purple:#C9A2E6; }
+  @media (prefers-color-scheme: light) { :root { --ink:#F6F3EC; --surface:#FFFFFF; --line:#E2DCD0; --text:#1B2226; --muted:#5E6A6E; --teal:#177560; --purple:#6E3F8E; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ink); color:var(--text); font-family: system-ui, "Segoe UI", Tahoma, sans-serif; line-height:1.7; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 22px 64px; }
+  h1 { font-size: 40px; margin: 0 0 4px; } h2 { font-size: 20px; margin: 36px 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+  ul { padding-inline-start: 22px; margin: 0; } li { margin: 4px 0; }
+  a { color: var(--teal); }
+  .btn { display:inline-block; background: var(--teal); color: var(--ink); padding: 12px 20px; border-radius: 12px; text-decoration:none; font-weight:600; margin: 8px 0 0; }
+  .en { direction:ltr; text-align:left; color: var(--muted); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>سِجِل</h1>
+  <p class="sub">دماغ إضافي يرتّبلك يومك: الصلاة، المواعيد، المهام، الملاحظات، وورد القرآن مع الشرح.</p>
+
+  <div class="card">
+    <ul>
+      <li><strong>الصلاة:</strong> أوقات محسوبة على الجهاز، تنبيه هادي وقت الأذان، وتذكير تاني إذا ما أشّرت «تم»، وتذكير أخير قبل ما يطلع الوقت.</li>
+      <li><strong>المواعيد والمهام:</strong> بتكتبها متل ما بتحكي («موعد بكرا 5 مع أحمد»)، وبينبّهك إذا في صلاة بنص الموعد.</li>
+      <li><strong>تذكيرات متكررة:</strong> متل دوا 3 مرات باليوم لمدة 10 أيام.</li>
+      <li><strong>ورد القرآن:</strong> خطة ختمة، صفحة كاملة أو آية بآية مع التفسير الميسّر، بدون إنترنت.</li>
+      <li><strong>الملاحظات والتقارير:</strong> صندوق أفكار، وتقرير يومي وأسبوعي وشهري عن يومك.</li>
+      <li><strong>الخزنة:</strong> كلمات السر مشفّرة على جهازك بكلمة سر رئيسية.</li>
+    </ul>
+  </div>
+
+  <h2>بياناتك إلك</h2>
+  <p>كل شي بينحفظ على جهازك. إذا بدك، بتزامنه مع <strong>Google Drive تبعك</strong> بفولدر اسمو <code>Sijil</code>، مشان تنقل بين أجهزتك وما يضيع شي. ما في سيرفر لسِجِل، وما حدا غيرك بيشوف بياناتك.</p>
+
+  <a class="btn" href="https://github.com/OsamaAlRashed/Sijil/releases/latest">نزّل آخر نسخة (Android)</a>
+
+  <h2>روابط</h2>
+  <ul>
+    <li><a href="privacy.html">سياسة الخصوصية · Privacy Policy</a></li>
+    <li><a href="https://github.com/OsamaAlRashed/Sijil">الكود المصدري على GitHub</a></li>
+  </ul>
+
+  <div class="en">
+    <h2>Sijil — a personal day organizer</h2>
+    <p>Sijil keeps prayer times and gentle escalating prayer reminders, appointments and tasks written in plain Arabic, repeating reminders (for example a medicine three times a day for ten days), notes, a daily Quran reading plan with tafsir, an encrypted password vault, and daily, weekly and monthly reports. Everything is stored on your device. Optional sync uses your own Google Drive: Sijil only creates and updates its own files in a folder named "Sijil". There is no Sijil server. See the <a href="privacy.html">Privacy Policy</a>.</p>
+  </div>
+
+  <footer>سِجِل · Osama Al-Rashed</footer>
+</main>
+</body>
+</html>
