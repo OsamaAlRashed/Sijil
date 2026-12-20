@@ -1,5 +1,7 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
+using Sijil.App.Droid;
 
 namespace Sijil.App;
 
@@ -11,4 +13,9 @@ namespace Sijil.App;
                            | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        PlayServicesGoogleAuth.OnActivityResult(requestCode, resultCode, data);
+    }
 }

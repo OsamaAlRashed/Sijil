@@ -90,6 +90,36 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportRequestsAsync_Should_ActOnEachFileOnce_When_ClaudeLeavesRequestFiles()
+    {
+        // Arrange
+        var phone = Device("phone");
+        var target = phone.GetRequiredService<ISyncTarget>();
+        await target.WriteTextAsync($"{SyncPaths.ClaudeRequests}/SijilRequest 1.md", "# طلبات\n- موعد بكرا 5 مع أحمد\n\n2. كتاب حلو اسمو العادات الذرية\n- [x] قديم\n");
+        var sut = phone.GetRequiredService<ClaudeBridge>();
+
+        // Act
+        var first = await sut.ImportRequestsAsync();
+        var second = await sut.ImportRequestsAsync();
+        var appointments = await phone.GetRequiredService<IAgendaService>().GetDayAsync(new DateOnly(2026, 12, 20));
+        var notes = await phone.GetRequiredService<INotesService>().GetAsync(ClaudeBridge.InboxTag);
+
+        // Assert
+        Assert.Equal(2, first);
+        Assert.Equal(0, second);
+        Assert.Equal("موعد مع أحمد", Assert.Single(appointments).Title);
+        Assert.Equal("كتاب حلو اسمو العادات الذرية", Assert.Single(notes).Title);
+    }
+
+    [Fact]
+    public void ParseRequests_Should_StripBullets_And_SkipHeadingsAndDoneItems()
+    {
+        var requests = ClaudeBridge.ParseRequests("\uFEFF# عنوان\r\n- [ ] موعد بكرا\r\n* مهمة خبز\r\n1) ملاحظة\r\n- [x] خلص\r\n\r\nسطر عادي").ToList();
+
+        Assert.Equal(["موعد بكرا", "مهمة خبز", "ملاحظة", "سطر عادي"], requests);
+    }
+
+    [Fact]
     public async Task ClaudeBridge_ShouldCreateTheInbox_TheFirstTime()
     {
         var phone = Device("phone");

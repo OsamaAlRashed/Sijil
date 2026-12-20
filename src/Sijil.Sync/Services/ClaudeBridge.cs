@@ -9,13 +9,15 @@ using Sijil.Notes.Abstractions;
 using Sijil.Prayer.Models;
 using Sijil.Reports.Abstractions;
 using Sijil.Sync.Abstractions;
+using Sijil.Sync.Events;
 using Sijil.Sync.Options;
 
 namespace Sijil.Sync.Services;
 
 /// <summary>
 /// The link with Claude (Duet), through Drive only:
-/// Sijil writes <c>claude/today.md</c> for Claude to read, and acts on requests Claude writes in <c>claude/inbox.md</c>.
+/// Sijil writes <c>claude/today.md</c> for Claude to read, and acts on the request files Claude creates
+/// (<c>SijilRequest…</c>, anywhere in Drive). <c>claude/inbox.md</c> stays for requests typed by hand.
 /// </summary>
 public sealed partial class ClaudeBridge(
     IReportService reports,
@@ -23,6 +25,7 @@ public sealed partial class ClaudeBridge(
     ICommandService commands,
     IDateTimeProvider dateTimeProvider,
     ISyncTarget target,
+    IEventStore store,
     IOptionsMonitor<SyncOptions> options)
 {
     public const string InboxTag = "claude";
@@ -97,7 +100,8 @@ public sealed partial class ClaudeBridge(
         }
 
         md.AppendLine("---")
-          .AppendLine($"لتطلب شي من سِجِل، ضيف سطر بـ {SyncPaths.ClaudeInbox} بهالشكل: `- [ ] موعد بكرا 5 مع أحمد`");
+          .AppendLine($"لتطلب شي من سِجِل: اعمل ملف نصي جديد على Drive اسمو يبلّش بـ `{SyncPaths.RequestFilePrefix}` (مثلاً `{SyncPaths.RequestFilePrefix} {dateTimeProvider.Now:yyyy-MM-dd HHmm}`)،")
+          .AppendLine("وكل طلب بسطر لحالو، مثلاً: `موعد بكرا 5 مع أحمد` أو `مهمة اشتري خبز قبل المغرب`. سِجِل بينفّذه بأول مزامنة، ومرة وحدة بس.");
 
         await target.WriteTextAsync(SyncPaths.ClaudeSummary, md.ToString(), cancellationToken);
 
@@ -145,6 +149,57 @@ public sealed partial class ClaudeBridge(
         return imported;
     }
 
+    /// <summary>
+    /// Acts on every request file from Claude that hasn't been handled yet, one line per request.
+    /// Handled files are recorded as events (Sijil can't delete Claude's files), so each runs once across all devices.
+    /// </summary>
+    public async Task<int> ImportRequestsAsync(CancellationToken cancellationToken = default)
+    {
+        if (!options.CurrentValue.ImportClaudeInbox)
+            return 0;
+
+        var files = await target.ListRequestsAsync(cancellationToken);
+        if (files.Count == 0)
+            return 0;
+
+        var handled = (await store.ReadAsync<ClaudeRequestHandled>(cancellationToken: cancellationToken))
+            .Select(e => e.Event.FileId)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var imported = 0;
+
+        foreach (var file in files.Where(f => !handled.Contains(f.Id)))
+        {
+            var items = 0;
+
+            foreach (var request in ParseRequests(file.Content))
+            {
+                if (await ActAsync(request, cancellationToken))
+                    items++;
+            }
+
+            await store.AppendAsync(new ClaudeRequestHandled(file.Id, file.Name, items), cancellationToken);
+            imported += items;
+        }
+
+        return imported;
+    }
+
+    /// <summary>One request per line. Headings, ticked items and blank lines are skipped; bullets and numbers are stripped.</summary>
+    internal static IEnumerable<string> ParseRequests(string content)
+    {
+        foreach (var raw in content.Replace("\r", string.Empty).Split('\n'))
+        {
+            var line = raw.Trim().TrimStart('\uFEFF');
+            if (line.Length == 0 || line.StartsWith('#') || DoneItem().IsMatch(line))
+                continue;
+
+            var text = Bullet().Replace(line, string.Empty).Trim();
+            if (text.Length > 0)
+                yield return text;
+        }
+    }
+
     private async Task<bool> ActAsync(string text, CancellationToken cancellationToken)
     {
         var parsed = commands.Preview(text);
@@ -158,4 +213,10 @@ public sealed partial class ClaudeBridge(
 
     [GeneratedRegex(@"^(?<indent>\s*)- \[ \]\s+(?<text>.+?)\s*$")]
     private static partial Regex OpenItem();
+
+    [GeneratedRegex(@"^[-*•]\s*\[[xX]\]")]
+    private static partial Regex DoneItem();
+
+    [GeneratedRegex(@"^(?:[-*•]\s*(?:\[\s?\]\s*)?|\d+[.)]\s+)")]
+    private static partial Regex Bullet();
 }

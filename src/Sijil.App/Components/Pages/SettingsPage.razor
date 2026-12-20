@@ -102,10 +102,16 @@
             }
             else
             {
-                <div class="field"><label for="gid">Client ID</label><input id="gid" class="input mono small" dir="ltr" value="@Settings.GoogleClientId" @onchange="e => Save(() => Settings.GoogleClientId = e.Value?.ToString() ?? string.Empty)" /></div>
-                <div class="field"><label for="gsecret">Client Secret</label><input id="gsecret" class="input mono small" dir="ltr" value="@Settings.GoogleClientSecret" @onchange="e => Save(() => Settings.GoogleClientSecret = e.Value?.ToString() ?? string.Empty)" /></div>
+                @if (Google.UsesClientCredentials)
+                {
+                    <div class="field"><label for="gid">Client ID</label><input id="gid" class="input mono small" dir="ltr" value="@Settings.GoogleClientId" @onchange="e => Save(() => Settings.GoogleClientId = e.Value?.ToString() ?? string.Empty)" /></div>
+                    <div class="field"><label for="gsecret">Client Secret</label><input id="gsecret" class="input mono small" dir="ltr" value="@Settings.GoogleClientSecret" @onchange="e => Save(() => Settings.GoogleClientSecret = e.Value?.ToString() ?? string.Empty)" /></div>
+                }
                 <button class="btn primary" disabled="@_busy" @onclick="SignInAsync">سجّل دخول بـ Google</button>
-                <span class="small muted">بيفتح المتصفح، ولما توافق ارجع للتطبيق. سِجِل بيشوف بس الملفات يلي بيعملها هو.</span>
+                <span class="small muted">
+                    @(Google.UsesClientCredentials ? "بيفتح المتصفح، ولما توافق ارجع للتطبيق." : "بتختار حسابك وبتوافق، وخلص.")
+                    سِجِل بيكتب بس بفولدر Sijil، وبيقرأ طلبات Claude.
+                </span>
             }
         }
         else if (Settings.SyncMode == SyncMode.Folder)

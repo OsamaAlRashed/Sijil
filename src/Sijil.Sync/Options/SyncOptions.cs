@@ -35,6 +35,10 @@ public static class SyncPaths
 
     public const string ClaudeSummary = "claude/today.md";
     public const string ClaudeInbox = "claude/inbox.md";
+    public const string ClaudeRequests = "claude/requests";
+
+    /// <summary>What Claude names its request files on Drive, so Sijil can find them anywhere.</summary>
+    public const string RequestFilePrefix = "SijilRequest";
 
     public static string EventFile(string deviceId, DateTimeOffset month)
         => $"{Events}/{deviceId}/{month.UtcDateTime:yyyy-MM}.jsonl";

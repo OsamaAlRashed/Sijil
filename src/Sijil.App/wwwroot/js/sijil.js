@@ -1,0 +1,48 @@
+// Small helpers the Razor components call through JS interop.
+window.sijil = {
+    // Largest font size (px) at which the element's text fits its box without scrolling.
+    fitText(element, min, max) {
+        if (!element) return 0;
+        let lo = min, hi = max;
+        element.style.fontSize = hi + "px";
+        if (element.scrollHeight <= element.clientHeight + 1) return hi;
+        for (let i = 0; i < 14; i++) {
+            const mid = (lo + hi) / 2;
+            element.style.fontSize = mid + "px";
+            if (element.scrollHeight <= element.clientHeight + 1) lo = mid; else hi = mid;
+        }
+        element.style.fontSize = lo + "px";
+        return lo;
+    },
+
+    // Horizontal swipes on the element call back OnSwipe(+1 | -1); refits on resize call OnResize().
+    // +1 is a swipe to the right: in a mushaf the next page lies to the left, so that turns forward.
+    watchPage(element, dotnet) {
+        if (!element) return;
+        let x = 0, y = 0, t = 0;
+        element.addEventListener("touchstart", e => {
+            const p = e.changedTouches[0]; x = p.clientX; y = p.clientY; t = Date.now();
+        }, { passive: true });
+        element.addEventListener("touchend", e => {
+            const p = e.changedTouches[0];
+            const dx = p.clientX - x, dy = p.clientY - y;
+            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - t < 800)
+                dotnet.invokeMethodAsync("OnSwipe", dx > 0 ? 1 : -1);
+        }, { passive: true });
+        let pending;
+        const onResize = () => { clearTimeout(pending); pending = setTimeout(() => dotnet.invokeMethodAsync("OnResize"), 120); };
+        window.addEventListener("resize", onResize);
+        element._sijilCleanup = () => window.removeEventListener("resize", onResize);
+    },
+
+    unwatchPage(element) {
+        if (element && element._sijilCleanup) element._sijilCleanup();
+    },
+
+    keepAwake: async on => {
+        try {
+            if (on && "wakeLock" in navigator) window._sijilLock = await navigator.wakeLock.request("screen");
+            else if (window._sijilLock) { await window._sijilLock.release(); window._sijilLock = null; }
+        } catch { /* not supported or denied: the screen just follows the system timeout */ }
+    }
+};

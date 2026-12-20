@@ -234,3 +234,25 @@ textarea.input { resize: vertical; line-height: 1.7; }
 #blazor-error-ui .dismiss { cursor: pointer; position: absolute; left: 16px; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ── Mushaf page mode: one page fills the screen, no scrolling ───────────────────────── */
+.mushaf { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--ink);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.mushaf-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; min-height: 52px; }
+.mushaf-bar .icon-btn.ghost { width: 36px; height: 36px; background: transparent; border-color: transparent; }
+.mushaf-bar .icon-btn.ghost svg { width: 20px; }
+.mushaf.bare .mushaf-bar { display: none; }
+.mushaf-body { flex: 1 1 auto; min-height: 0; padding: 6px 18px 10px; display: flex; }
+.mushaf.bare .mushaf-body { padding-top: 14px; padding-bottom: 14px; }
+.mushaf-text { flex: 1; height: 100%; overflow: hidden; font-family: var(--quran); line-height: 1.95; text-align: justify; text-align-last: center;
+    color: var(--text); word-spacing: 0.04em; border: 1px solid var(--line); border-radius: 14px; padding: 0.6em 0.8em;
+    background: color-mix(in srgb, var(--purple-soft) 18%, var(--surface)); }
+.surah-head { display: block; text-align: center; font-size: 0.82em; color: var(--purple); border: 1px solid color-mix(in srgb, var(--purple) 40%, transparent);
+    border-radius: 10px; margin: 0.2em 0 0.25em; padding: 0.05em 0; background: var(--purple-soft); }
+.basmala { display: block; text-align: center; }
+.ayah-run.selected { background: color-mix(in srgb, var(--purple) 22%, transparent); border-radius: 6px; }
+.ayah-end { all: unset; cursor: pointer; color: var(--purple); font-family: var(--quran); padding: 0 0.15em; font-size: 0.9em; }
+.btn.small-btn { height: 36px; padding: 0 16px; font-size: 14px; }
+.sheet-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 41; }
+.sheet { position: fixed; inset: auto 0 0 0; z-index: 42; max-height: 55vh; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--line-strong);
+    border-radius: 20px 20px 0 0; padding: 18px 20px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }

@@ -86,16 +86,21 @@ dotnet publish src/Sijil.App -f net10.0-windows10.0.19041.0 -c Release -p:Window
 **مرة وحدة بس:** حط سر التوقيع بـ GitHub: Settings › Secrets and variables › Actions › New repository secret، والاسم `SIJIL_SIGNING_KEY`.
 المفتاح نفسه موجود مشفّر بـ `build/android/sijil.keystore.enc`، والسر هو يلي بيفتحه. **احفظ السر بالخزنة**: إذا ضاع ما بتقدر تحدّث فوق النسخة المنزّلة، وبتضطر تحذف التطبيق وترجّع بياناتك من Drive.
 
-## إعداد Google Drive (مرة وحدة، 5 دقايق)
+## إعداد Google Drive (مرة وحدة)
 
-1. افتح [Google Cloud Console](https://console.cloud.google.com) واعمل مشروع جديد اسمو `Sijil`.
+Google ما بيسمح لأي تطبيق يوصل للدرايف إلا إذا كان مسجّل عندو. هالخطوة بيعملها صاحب التطبيق مرة وحدة.
+
+1. افتح [Google Cloud Console](https://console.cloud.google.com) واعمل مشروع اسمو `Sijil`.
 2. **APIs & Services › Library**: فعّل **Google Drive API**.
-3. **OAuth consent screen**: نوع External، اسم التطبيق سِجِل، ضيف إيميلك. الـ scopes: `drive.file` و`openid` و`email`.
-   بعدين اضغط **Publish app** (لـ Production): `drive.file` مو scope حساس، فما بدها مراجعة، وبيضل تسجيل الدخول شغّال بدون ما ينتهي كل أسبوع.
-4. **Credentials › Create credentials › OAuth client ID**، النوع **Desktop app**.
-5. انسخ الـ Client ID والـ Client Secret لإعدادات سِجِل › المزامنة › Google Drive، وسجّل دخول. اعمل نفس الشي على كل جهاز.
+3. **OAuth consent screen** (أو Google Auth Platform › Branding/Audience/Data access): نوع External، اسم التطبيق سِجِل، إيميلك.
+   الـ scopes: `drive.file` و`drive.readonly` و`email`. بعدين **Publish app**.
+   `drive.readonly` (مشان يقرأ طلبات Claude) بيخلّي Google يطلّعلك مرة وحدة «التطبيق غير موثّق»: اضغط Advanced › Continue.
+4. **Credentials › Create credentials › OAuth client ID**:
+   - **للموبايل**: النوع **Android**، Package name `com.osamaalrashed.sijil`، SHA-1 `29:8D:EE:EB:61:B3:49:05:D3:D6:90:F0:92:88:C6:F1:CA:9A:5B:1A`.
+     ما في شي تنسخو للتطبيق: Google بيعرف سِجِل من اسمو وتوقيعو. بالإعدادات اضغط «سجّل دخول بـ Google» وبيطلعلك اختيار الحساب.
+   - **للابتوب (Windows/Mac)**: النوع **Desktop app**، وانسخ الـ Client ID والـ Secret لإعدادات سِجِل.
 
-سِجِل بيشوف بس الملفات يلي عملها هو، بفولدر `Sijil` بـ My Drive. ما بيقدر يقرا أي شي تاني على الدرايف.
+سِجِل بيكتب بس بفولدر `Sijil` بـ My Drive، وبيقرأ ملفات الطلبات يلي بيعملها Claude.
 
 ## المزامنة بدون سيرفر
 
@@ -105,11 +110,14 @@ dotnet publish src/Sijil.App -f net10.0-windows10.0.19041.0 -c Release -p:Window
 ## الربط مع Claude (Duet)
 
 - سِجِل بيكتب `Sijil/claude/today.md`: الصلاة، الورد، المواعيد، المهام، والملاحظات المثبّتة. شو بيدخل فيه بتختارو من الإعدادات.
-- Claude بيكتب طلباته بـ `Sijil/claude/inbox.md`، كل طلب بسطر: `- [ ] موعد بكرا 5 مع أحمد`.
-  المواعيد والمهام بتنضاف مباشرة، وأي شي تاني بيروح لصندوق الملاحظات بتاغ `claude`، وبيتأشّر السطر `[x]`.
+- Claude بيبعت طلباتو كملف جديد على Drive اسمو يبلّش بـ `SijilRequest` (وين ما كان، ونص عادي أو Google Doc)،
+  وكل طلب بسطر: `موعد بكرا 5 مع أحمد`، `مهمة اشتري خبز قبل المغرب`، أو أي فكرة.
+  المواعيد والمهام بتنضاف مباشرة، والباقي بيروح لصندوق الملاحظات بتاغ `claude`. كل ملف بيتنفّذ مرة وحدة، حتى لو عندك أكتر من جهاز.
+- ليش ملف جديد ومو تعديل؟ موصّل Drive تبع Claude بيقدر يعمل ملفات بس ما بيعدّل ملفات عملها تطبيق تاني، وسِجِل ما بيقدر يمحي ملفات Claude.
+- `Sijil/claude/inbox.md` لسا موجود للطلبات يلي بتكتبها بإيدك (`- [ ] …`).
 
 جملة مفيدة تحطها بإعدادات Duet:
-> كل صباح اقرأ `Sijil/claude/today.md` من Google Drive وحطّ ملخصه بالـ brief. وإذا طلبت منك موعد أو مهمة لسِجِل، ضيفها كسطر `- [ ] …` بـ `Sijil/claude/inbox.md`.
+> كل صباح اقرأ `Sijil/claude/today.md` من Google Drive وحطّ ملخصه بالـ brief. وإذا طلبت منك شي لسِجِل، اعمل ملف نصي جديد على Drive اسمو `SijilRequest` مع التاريخ والوقت، وكل طلب بسطر.
 
 ## مصادر البيانات
 

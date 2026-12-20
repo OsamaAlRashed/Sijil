@@ -80,6 +80,9 @@ public sealed class AppSettings(
 
     public bool ClaudeInbox { get => Bool("claude.inbox", true); set => Set("claude.inbox", value); }
 
+    /// <summary>Whether the Quran opens as a full mushaf page or ayah by ayah with tafsir.</summary>
+    public bool QuranPageMode { get => Bool("quran.pageMode", false); set => Set("quran.pageMode", value); }
+
     #endregion
 
     /// <summary>Applies the saved values to the modules' options. Call after changing settings.</summary>

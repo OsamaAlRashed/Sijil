@@ -19,7 +19,8 @@ public sealed class SyncCoordinator(EventLogSync eventLog, BackupMirror backups,
 
         try
         {
-            var inboxItems = await claude.ImportInboxAsync(cancellationToken);
+            var inboxItems = await claude.ImportInboxAsync(cancellationToken)
+                             + await claude.ImportRequestsAsync(cancellationToken);
             var events = await eventLog.SyncAsync(cancellationToken);
             var backupsCopied = await backups.MirrorAsync(cancellationToken);
             var summaryWritten = await claude.WriteSummaryAsync(cancellationToken);

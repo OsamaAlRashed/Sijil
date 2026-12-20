@@ -49,6 +49,11 @@
     <PackageReference Include="Plugin.LocalNotification" Version="13.0.0" />
   </ItemGroup>
 
+  <!-- Native Google sign-in (account picker and consent sheet) on Android. -->
+  <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
+    <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="121.4.0.2" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Sijil.Core\Sijil.Core.csproj" />
     <ProjectReference Include="..\Sijil.Storage.Sqlite\Sijil.Storage.Sqlite.csproj" />

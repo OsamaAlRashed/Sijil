@@ -49,6 +49,9 @@ public sealed class SyncTargetSelector(AppSettings settings, GoogleDriveSyncTarg
     public Task WriteTextAsync(string path, string content, CancellationToken cancellationToken = default)
         => Require().WriteTextAsync(path, content, cancellationToken);
 
+    public Task<IReadOnlyList<RequestFile>> ListRequestsAsync(CancellationToken cancellationToken = default)
+        => Require().ListRequestsAsync(cancellationToken);
+
     private ISyncTarget? Current => settings.SyncMode switch
     {
         SyncMode.GoogleDrive when auth.HasCredentials => drive,

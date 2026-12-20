@@ -61,6 +61,11 @@ public static class MauiProgram
             .AddSingleton<UpdateChecker>()
             .AddSingleton<AppLifecycle>();
 
+#if ANDROID
+        // Native Google sign-in. Registered before AddSijilGoogleDrive, which only adds the browser flow if nothing is here.
+        builder.Services.AddSingleton<IGoogleAuth, Sijil.App.Droid.PlayServicesGoogleAuth>();
+#endif
+
 #if ANDROID || IOS
         builder.Services.AddSingleton<IReminderScheduler>(sp => sp.GetRequiredService<LocalNotifications>());
 #endif

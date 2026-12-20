@@ -52,6 +52,12 @@ public interface IGoogleAuth
 
     string? AccountEmail { get; }
 
+    /// <summary>
+    /// True when sign-in needs a Client ID and Secret typed in Settings (the browser flow on desktop).
+    /// Android signs in through Google Play services instead, with nothing to type.
+    /// </summary>
+    bool UsesClientCredentials => true;
+
     Task InitializeAsync();
 
     Task<SijilResult<string>> SignInAsync(CancellationToken cancellationToken = default);
@@ -64,7 +70,7 @@ public interface IGoogleAuth
 /// <summary>
 /// OAuth 2.0 for installed apps with PKCE and a loopback redirect (RFC 8252):
 /// the browser sends the code back to a one-shot listener on 127.0.0.1. Works the same on Windows, Mac and Android.
-/// Only the <c>drive.file</c> scope is requested: Sijil sees the files it created, nothing else in the user's Drive.
+/// Scopes: <c>drive.file</c> to write Sijil's own files, and <c>drive.readonly</c> to read the request files Claude creates.
 /// </summary>
 public sealed class GoogleAuth(
     HttpClient http,
@@ -73,7 +79,9 @@ public sealed class GoogleAuth(
     IDateTimeProvider dateTimeProvider,
     IOptionsMonitor<GoogleDriveOptions> options) : IGoogleAuth
 {
-    public const string Scopes = "https://www.googleapis.com/auth/drive.file openid email";
+    public const string DriveFileScope = "https://www.googleapis.com/auth/drive.file";
+    public const string DriveReadOnlyScope = "https://www.googleapis.com/auth/drive.readonly";
+    public const string Scopes = $"{DriveFileScope} {DriveReadOnlyScope} openid email";
 
     private const string AuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string TokenEndpoint = "https://oauth2.googleapis.com/token";

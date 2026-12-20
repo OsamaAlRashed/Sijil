@@ -13,6 +13,12 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
   breaks updating over the installed app.
 - Write the commit message as release notes he'll read: short, Arabic, what changed for him.
 
+## Talking to Sijil from a chat (Google Drive connector)
+- Read `Sijil/claude/today.md` for his day.
+- To add something: `create_file` a NEW text file titled `SijilRequest <yyyy-MM-dd HHmm>`, one request per line
+  (`موعد بكرا 5 مع أحمد`, `مهمة …`, anything else becomes a note). Never edit Sijil's files: the connector can't, and Sijil
+  records each request file as handled (`claude.request.handled`), so a file runs once.
+
 ## Code style (match his NuGet packages: EasyRefreshToken, EasyDriveFilesManager)
 - Folders per project: Abstractions, Services, Models, Events, Options, DependencyInjection.
 - Expected failures return `SijilResult<T>` (Success/Failed, implicit from T). Exceptions are for bugs.

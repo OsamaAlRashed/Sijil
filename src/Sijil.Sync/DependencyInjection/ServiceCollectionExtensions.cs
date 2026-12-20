@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Sijil.Core.DependencyInjection;
 using Sijil.Sync.Abstractions;
 using Sijil.Sync.GoogleDrive;
 using Sijil.Sync.Options;
@@ -58,6 +59,7 @@ public static class ServiceCollectionExtensions
     private static IServiceCollection AddSyncServices(this IServiceCollection services, Action<SyncOptions>? configure)
     {
         services.AddOptions<SyncOptions>().Configure(configure ?? (_ => { }));
+        services.AddSijilEvents(typeof(ServiceCollectionExtensions).Assembly);
         services.TryAddSingleton<EventLogSync>();
         services.TryAddSingleton<BackupMirror>();
         services.TryAddSingleton<ClaudeBridge>();

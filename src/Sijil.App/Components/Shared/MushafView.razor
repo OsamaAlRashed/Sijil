@@ -1,0 +1,152 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* A full mushaf page that fills the screen: the text is sized to fit, so there's nothing to scroll.
+   Swipe to turn pages, tap to hide or show the bars, tap an ayah's number for its tafsir. *@
+
+<div class="mushaf @(_chrome ? null : "bare")" role="dialog" aria-label="المصحف">
+    <header class="mushaf-bar">
+        <button class="icon-btn ghost" aria-label="سكّر" @onclick="OnClose"><Icon Name="close" /></button>
+        <span class="small">@Title</span>
+        <span class="mono small muted">ص @Page</span>
+    </header>
+
+    <div class="mushaf-body" @ref="_body" @onclick="ToggleChrome">
+        <div class="mushaf-text" @ref="_text">
+            @foreach (var ayah in Ayat)
+            {
+                @if (ayah.Ref.Ayah == 1)
+                {
+                    <span class="surah-head">سورة @SurahOf(ayah.Ref.Surah)</span>
+                    @if (ayah.Ref.Surah is not 1 and not 9)
+                    {
+                        <span class="basmala">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</span>
+                    }
+                }
+                <span class="@(_selected == ayah.Ref ? "ayah-run selected" : "ayah-run")">@ayah.Text</span>
+                <button class="ayah-end" aria-label="تفسير الآية @ayah.Ref.Ayah" @onclick="() => Select(ayah)" @onclick:stopPropagation="true">﴿@ToArabicDigits(ayah.Ref.Ayah)﴾</button>
+            }
+        </div>
+    </div>
+
+    <footer class="mushaf-bar">
+        <button class="link-btn" disabled="@(Page >= 604)" @onclick="() => Turn(1)">‹ التالية</button>
+        @if (CanMarkRead)
+        {
+            <button class="btn quran small-btn" @onclick="OnMarkRead">وقفت هون</button>
+        }
+        <button class="link-btn" disabled="@(Page <= 1)" @onclick="() => Turn(-1)">السابقة ›</button>
+    </footer>
+
+    @if (_tafsir is { } shown)
+    {
+        <div class="sheet-backdrop" @onclick="() => { _tafsir = null; _selected = null; }"></div>
+        <section class="sheet" aria-live="polite">
+            <div class="row between small">
+                <span style="color: var(--purple); font-weight: 600">@SurahOf(shown.Ref.Surah) · @shown.Ref.Ayah</span>
+                <a class="row" style="gap: 6px; color: var(--purple)" href="notes/new?ayah=@shown.Ref.Surah:@shown.Ref.Ayah"><span style="width: 16px"><Icon Name="pen" /></span>تأمّل</a>
+            </div>
+            <p class="tafsir">@(string.IsNullOrWhiteSpace(shown.Tafsir) ? "ما في شرح لهالآية." : shown.Tafsir)</p>
+            <span class="small muted">التفسير الميسّر</span>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Page { get; set; }
+
+    [Parameter, EditorRequired] public IReadOnlyList<AyahText> Ayat { get; set; } = [];
+
+    [Parameter, EditorRequired] public Func<int, string> SurahOf { get; set; } = n => n.ToString();
+
+    /// <summary>Asks for a page: +1 next, -1 previous.</summary>
+    [Parameter] public EventCallback<int> OnTurn { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Parameter] public EventCallback OnMarkRead { get; set; }
+
+    [Parameter] public bool CanMarkRead { get; set; }
+
+    private ElementReference _body, _text;
+    private DotNetObjectReference<MushafView>? _self;
+    private bool _chrome = true, _fit = true;
+    private int _fittedPage;
+    private AyahRef? _selected;
+    private AyahText? _tafsir;
+
+    private string Title => Ayat.Count == 0 ? string.Empty : $"سورة {SurahOf(Ayat[0].Ref.Surah)} · الجزء {Ayat[0].Juz}";
+
+    protected override void OnParametersSet()
+    {
+        if (Page != _fittedPage)
+        {
+            _fit = true;
+            _tafsir = null;
+            _selected = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("sijil.watchPage", _body, _self);
+            await JS.InvokeVoidAsync("sijil.keepAwake", true);
+        }
+
+        if (_fit && Ayat.Count > 0)
+        {
+            _fit = false;
+            _fittedPage = Page;
+            await JS.InvokeAsync<double>("sijil.fitText", _text, 13, 42);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnSwipe(int direction) => InvokeAsync(() => Turn(direction));
+
+    [JSInvokable]
+    public Task OnResize() => InvokeAsync(() => { _fit = true; StateHasChanged(); });
+
+    private async Task Turn(int direction)
+    {
+        var target = Page + direction;
+        if (target is >= 1 and <= 604)
+            await OnTurn.InvokeAsync(direction);
+    }
+
+    private void ToggleChrome()
+    {
+        if (_tafsir is not null)
+            return;
+
+        _chrome = !_chrome;
+        _fit = true;
+    }
+
+    private void Select(AyahText ayah)
+    {
+        _selected = ayah.Ref;
+        _tafsir = ayah;
+    }
+
+    private static string ToArabicDigits(int number)
+        => string.Concat(number.ToString(CultureInfo.InvariantCulture).Select(c => (char)('\u0660' + (c - '0'))));
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("sijil.unwatchPage", _body);
+            await JS.InvokeVoidAsync("sijil.keepAwake", false);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone already.
+        }
+
+        _self?.Dispose();
+    }
+}

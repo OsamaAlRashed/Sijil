@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Sijil.Sync.Abstractions;
+using Sijil.Sync.Options;
 
 namespace Sijil.Sync.GoogleDrive;
 
@@ -20,6 +21,7 @@ public sealed class GoogleDriveSyncTarget(
     private const string FilesEndpoint = "https://www.googleapis.com/drive/v3/files";
     private const string UploadEndpoint = "https://www.googleapis.com/upload/drive/v3/files";
     private const string FolderMimeType = "application/vnd.google-apps.folder";
+    private const string GoogleDocMimeType = "application/vnd.google-apps.document";
 
     // Relative path ("events/phone") → Drive id. "" is the Sijil folder itself.
     private readonly ConcurrentDictionary<string, string> _ids = new(StringComparer.Ordinal);
@@ -95,6 +97,37 @@ public sealed class GoogleDriveSyncTarget(
         await EnsureSuccessAsync(created, cancellationToken);
 
         _ids[normalized] = await ReadIdAsync(created, cancellationToken);
+    }
+
+    /// <summary>
+    /// Every file named <c>SijilRequest…</c> anywhere in Drive. Claude's Drive connector creates them, often as Google Docs,
+    /// so those are exported as plain text. Needs the <c>drive.readonly</c> scope: <c>drive.file</c> alone can't see them.
+    /// </summary>
+    public async Task<IReadOnlyList<RequestFile>> ListRequestsAsync(CancellationToken cancellationToken = default)
+    {
+        var query = $"name contains '{SyncPaths.RequestFilePrefix}' and trashed = false and mimeType != '{FolderMimeType}'";
+        var files = new List<RequestFile>();
+
+        foreach (var file in await QueryAsync(query, cancellationToken, withMimeType: true))
+        {
+            if (!file.Name.StartsWith(SyncPaths.RequestFilePrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var url = file.MimeType == GoogleDocMimeType
+                ? $"{FilesEndpoint}/{file.Id}/export?mimeType=text/plain"
+                : $"{FilesEndpoint}/{file.Id}?alt=media";
+
+            using var request = await AuthorizedAsync(HttpMethod.Get, url, cancellationToken);
+            using var response = await http.SendAsync(request, cancellationToken);
+
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+                continue;
+
+            await EnsureSuccessAsync(response, cancellationToken);
+            files.Add(new RequestFile(file.Id, file.Name, await response.Content.ReadAsStringAsync(cancellationToken)));
+        }
+
+        return files;
     }
 
     /// <summary>
@@ -178,14 +211,14 @@ public sealed class GoogleDriveSyncTarget(
         return await ReadIdAsync(response, cancellationToken);
     }
 
-    private async Task<List<DriveItem>> QueryAsync(string query, CancellationToken cancellationToken)
+    private async Task<List<DriveItem>> QueryAsync(string query, CancellationToken cancellationToken, bool withMimeType = false)
     {
         var items = new List<DriveItem>();
         string? pageToken = null;
 
         do
         {
-            var url = $"{FilesEndpoint}?q={Uri.EscapeDataString(query)}&spaces=drive&pageSize=1000&fields=nextPageToken,files(id,name)"
+            var url = $"{FilesEndpoint}?q={Uri.EscapeDataString(query)}&spaces=drive&pageSize=1000&fields=nextPageToken,files(id,name{(withMimeType ? ",mimeType" : "")})"
                       + (pageToken is null ? "" : $"&pageToken={Uri.EscapeDataString(pageToken)}");
 
             using var request = await AuthorizedAsync(HttpMethod.Get, url, cancellationToken);
@@ -195,7 +228,10 @@ public sealed class GoogleDriveSyncTarget(
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
 
             foreach (var file in json.RootElement.GetProperty("files").EnumerateArray())
-                items.Add(new DriveItem(file.GetProperty("id").GetString()!, file.GetProperty("name").GetString()!));
+                items.Add(new DriveItem(
+                    file.GetProperty("id").GetString()!,
+                    file.GetProperty("name").GetString()!,
+                    file.TryGetProperty("mimeType", out var mime) ? mime.GetString() : null));
 
             pageToken = json.RootElement.TryGetProperty("nextPageToken", out var next) ? next.GetString() : null;
         }
@@ -250,7 +286,7 @@ public sealed class GoogleDriveSyncTarget(
         _ => "text/plain",
     };
 
-    private sealed record DriveItem(string Id, string Name);
+    private sealed record DriveItem(string Id, string Name, string? MimeType = null);
 }
 
 /// <summary>
