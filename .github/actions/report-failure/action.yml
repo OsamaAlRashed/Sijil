@@ -33,3 +33,18 @@ runs:
         } > failure.md
         gh issue create --title "فشل ${{ inputs.stage }} · #${{ github.run_number }}" --body-file failure.md --label ci-failure \
           || gh issue create --title "فشل ${{ inputs.stage }} · #${{ github.run_number }}" --body-file failure.md
+
+    # Also keep the report on the ci-reports branch, readable with plain git (no API or sign-in needed).
+    - shell: bash
+      run: |
+        cp failure.md "$RUNNER_TEMP/failure.md"
+        cd "$RUNNER_TEMP"
+        rm -rf reports && mkdir reports && cd reports
+        git init -q -b ci-reports
+        git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+        git fetch -q --depth 1 origin ci-reports && git reset -q --soft FETCH_HEAD || true
+        cp "$RUNNER_TEMP/failure.md" latest.md
+        cp "$RUNNER_TEMP/failure.md" "run-${{ github.run_number }}-${{ github.job }}.md"
+        git add -A
+        git -c user.name="sijil-ci" -c user.email="ci@users.noreply.github.com" commit -qm "run ${{ github.run_number }} ${{ github.job }}"
+        git push -q origin HEAD:ci-reports
