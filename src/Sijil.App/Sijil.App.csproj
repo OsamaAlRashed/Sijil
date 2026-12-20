@@ -52,6 +52,9 @@
   <!-- Native Google sign-in (account picker and consent sheet) on Android. -->
   <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="121.4.0.2" />
+    <!-- Play services pulls both the Android and the JVM build of these; D8 refuses the duplicate classes (dotnet/android-libraries#1341). -->
+    <PackageReference Include="Xamarin.AndroidX.Compose.Runtime.Annotation.Jvm" Version="1.10.0.1" ExcludeAssets="all" />
+    <PackageReference Include="Xamarin.AndroidX.Datastore.Preferences.Core.Jvm" Version="1.2.0.1" ExcludeAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
