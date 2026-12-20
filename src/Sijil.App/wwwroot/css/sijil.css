@@ -127,6 +127,7 @@ svg { display: block; width: 100%; height: auto; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .card.tight { padding: 12px 14px; }
 .card.soft-teal { background: color-mix(in srgb, var(--teal-soft) 55%, var(--surface)); border-color: color-mix(in srgb, var(--teal) 30%, var(--line)); }
+.card.soft-purple { background: color-mix(in srgb, var(--purple-soft) 55%, var(--surface)); border-color: color-mix(in srgb, var(--purple) 30%, var(--line)); }
 .card.warn { background: var(--amber-soft); border-color: var(--amber-line); color: var(--amber); }
 .card.dashed { border-style: dashed; border-color: var(--line-strong); }
 .list { list-style: none; margin: 0; padding: 4px 14px; gap: 0; }

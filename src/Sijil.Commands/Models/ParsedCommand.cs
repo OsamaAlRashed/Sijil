@@ -40,6 +40,12 @@ public sealed record ParsedCommand
     /// <summary>For the wird: read up to this page. Null means "today's portion".</summary>
     public int? ToPage { get; init; }
 
+    /// <summary>
+    /// The parser could run it but left schedule-like words in the title ("…الصبح", "…لعشر ايام"):
+    /// worth a second look, or handing to Claude to read.
+    /// </summary>
+    public bool IsUnclear { get; init; }
+
     /// <summary>For repeating reminders: the times of day.</summary>
     public IReadOnlyList<TimeOnly> Times { get; init; } = [];
 

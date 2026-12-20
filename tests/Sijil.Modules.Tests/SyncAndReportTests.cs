@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Sijil.Agenda.Abstractions;
+using Sijil.Agenda.Reminders;
+using Sijil.Commands.Abstractions;
 using Sijil.Notes.Abstractions;
 using Sijil.Prayer.Abstractions;
 using Sijil.Prayer.Enums;
@@ -177,5 +179,44 @@ public class ReportTests
         Assert.Equal(4, report.Value!.PrayersOnTime);
         Assert.Equal(95, report.Value.Score);
         Assert.Equal(1, await services.GetRequiredService<IReportService>().GetPrayerStreakAsync(new DateOnly(2026, 12, 19)));
+    }
+}
+
+public class ClaudeQueueTests
+{
+    [Fact]
+    public async Task ImportRequestsAsync_Should_RunClaudesReading_When_ALineAnswersAQueuedCommand()
+    {
+        // Arrange
+        var folder = Path.Combine(Path.GetTempPath(), "sijil-queue-" + Guid.NewGuid().ToString("N"));
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 15, 40), s => s.AddSijilFolderSync(folder));
+        var queue = services.GetRequiredService<IClaudeQueue>();
+        var queued = (await queue.QueueAsync("ذكرني بالدوا كل تاني يوم الصبح")).Value!;
+        var bridge = services.GetRequiredService<ClaudeBridge>();
+        await bridge.WriteSummaryAsync();
+        var summary = await services.GetRequiredService<ISyncTarget>().ReadTextAsync(SyncPaths.ClaudeSummary);
+        await services.GetRequiredService<ISyncTarget>().WriteTextAsync(
+            $"{SyncPaths.ClaudeRequests}/SijilRequest a.md", $"# تصحيحات\n- #{queued.Code} ذكرني بالدوا الساعة 9 الصبح\n");
+
+        // Act
+        var handled = await bridge.ImportRequestsAsync();
+
+        // Assert
+        Assert.Contains($"#{queued.Code}", summary);
+        Assert.Equal(1, handled);
+        Assert.Empty(await queue.GetPendingAsync());
+        Assert.Equal("الدوا", Assert.Single(await services.GetRequiredService<IReminderService>().GetAllAsync()).Title);
+    }
+
+    [Fact]
+    public async Task DismissAsync_Should_TakeTheCommandOffTheQueue()
+    {
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 15, 40));
+        var queue = services.GetRequiredService<IClaudeQueue>();
+        var queued = (await queue.QueueAsync("شي مو مفهوم")).Value!;
+
+        await queue.DismissAsync(queued.Id);
+
+        Assert.Empty(await queue.GetPendingAsync());
     }
 }

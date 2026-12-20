@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Sijil.Agenda.Services;
@@ -352,7 +353,9 @@ public static partial class CommandParser
     /// </summary>
     private static ParsedCommand ParseReminder(List<string> tokens, DateTimeOffset now)
     {
+        tokens = ExpandReminderTokens(tokens);
         var used = new bool[tokens.Count];
+        var periods = new List<TimeOnly>();
         int? timesPerDay = null, everyHours = null, days = null;
         var explicitTimes = new List<TimeOnly>();
         var start = DateOnly.FromDateTime(now.DateTime);
@@ -410,6 +413,13 @@ public static partial class CommandParser
             {
                 ReadTimes(tokens, i, used, explicitTimes);
             }
+            // "الصبح والمسا" / "قبل النوم": times of day without a clock time
+            else if (ReminderPeriod(t) is { } periodTime)
+            {
+                periods.Add(periodTime);
+                used[i] = true;
+                if (i > 0 && tokens[i - 1] is "قبل" or "بعد" or "عند" or "مع") used[i - 1] = true;
+            }
             // "لمدة 10 أيام" / "10 أيام" / "لمدة أسبوع" / "شهر"
             else if (t is "لمدة" or "لمده" && next is not null && TryDays(tokens, i + 1, used, out var d1))
             {
@@ -440,8 +450,10 @@ public static partial class CommandParser
             words[0] = words[0][1..];
 
         var title = string.Join(' ', words).Trim();
+        var unclear = words.Any(LooksLikeSchedule);
 
         IReadOnlyList<TimeOnly> times = explicitTimes.Count > 0 ? explicitTimes.Distinct().Order().ToList()
+            : periods.Count > 0 && (timesPerDay is null || timesPerDay == periods.Count) ? periods.Distinct().Order().ToList()
             : everyHours is { } every ? Agenda.Reminders.ReminderTimes.Every(every)
             : Agenda.Reminders.ReminderTimes.Spread(timesPerDay ?? 1);
 
@@ -454,8 +466,73 @@ public static partial class CommandParser
             Days = days,
             Problem = title.Length == 0 ? "شو بدك ذكّرك فيه؟"
                 : days is > Agenda.Reminders.ReminderService.MaxDays ? "المدة طويلة كتير." : null,
+            IsUnclear = unclear,
         };
     }
+
+    private static readonly Dictionary<string, int> NumberWords = new()
+    {
+        ["واحد"] = 1, ["وحدة"] = 1, ["وحده"] = 1,
+        ["اتنين"] = 2, ["تنين"] = 2, ["اثنين"] = 2, ["إثنين"] = 2,
+        ["تلات"] = 3, ["تلاتة"] = 3, ["تلاته"] = 3, ["ثلاث"] = 3, ["ثلاثة"] = 3, ["ثلاثه"] = 3,
+        ["اربع"] = 4, ["أربع"] = 4, ["اربعة"] = 4, ["أربعة"] = 4, ["اربعه"] = 4,
+        ["خمس"] = 5, ["خمسة"] = 5, ["خمسه"] = 5,
+        ["ست"] = 6, ["ستة"] = 6, ["سته"] = 6,
+        ["سبع"] = 7, ["سبعة"] = 7, ["سبعه"] = 7,
+        ["تمان"] = 8, ["تمن"] = 8, ["ثمان"] = 8, ["تمانية"] = 8, ["ثمانية"] = 8,
+        ["تسع"] = 9, ["تسعة"] = 9, ["تسعه"] = 9,
+        ["عشر"] = 10, ["عشرة"] = 10, ["عشره"] = 10,
+        ["حدعش"] = 11, ["تنعش"] = 12, ["اربعتعش"] = 14, ["خمستعش"] = 15,
+        ["عشرين"] = 20, ["تلاتين"] = 30, ["ثلاثين"] = 30,
+    };
+
+    /// <summary>
+    /// Number words to digits, a "ل" stuck to a number or a length ("لعشر" → "لمدة 10", "لأسبوع" → "لمدة أسبوع"),
+    /// and "و" stuck to a time of day ("والمسا" → "المسا").
+    /// </summary>
+    private static List<string> ExpandReminderTokens(List<string> tokens)
+    {
+        var expanded = new List<string>(tokens.Count + 2);
+
+        foreach (var token in tokens)
+        {
+            var t = token;
+
+            if (t.Length > 2 && t[0] == 'ل' && t is not "لمدة" and not "لمده"
+                && (NumberWords.ContainsKey(t[1..]) || int.TryParse(t[1..], out _) || IsLengthWord(t[1..]) || IsLengthWord("ا" + t[2..])))
+            {
+                expanded.Add("لمدة");
+                t = IsLengthWord("ا" + t[2..]) && t[1] == 'أ' ? "ا" + t[2..] : t[1..];
+            }
+            else if (t.Length > 2 && t[0] == 'و' && ReminderPeriod(t[1..]) is not null)
+            {
+                t = t[1..];
+            }
+
+            expanded.Add(NumberWords.TryGetValue(t, out var n) ? n.ToString(CultureInfo.InvariantCulture) : t);
+        }
+
+        return expanded;
+    }
+
+    private static bool IsLengthWord(string token)
+        => token is "يوم" or "يومين" or "ايام" or "أيام" or "اسبوع" or "أسبوع" or "اسبوعين" or "أسبوعين" or "شهر" or "شهرين";
+
+    /// <summary>A time of day said in words: the morning dose at 9, the night one at 9 in the evening.</summary>
+    private static TimeOnly? ReminderPeriod(string token) => token switch
+    {
+        _ when Morning.Contains(token) || token is "الفطور" or "عالفطور" => new TimeOnly(9, 0),
+        _ when Noon.Contains(token) || token is "الغدا" or "عالغدا" => new TimeOnly(14, 0),
+        "العصر" => new TimeOnly(17, 0),
+        "المسا" or "مساء" or "مساءً" or "مساءا" or "العشا" or "عالعشا" => new TimeOnly(21, 0),
+        "بالليل" or "الليل" or "ليلا" or "ليلاً" or "النوم" => new TimeOnly(22, 0),
+        _ => null,
+    };
+
+    /// <summary>A leftover word that should have been part of the schedule: a number or a time-of-day word.</summary>
+    private static bool LooksLikeSchedule(string word)
+        => word.Any(char.IsDigit) || NumberWords.ContainsKey(word) || ReminderPeriod(word) is not null || IsLengthWord(word)
+           || word is "مرات" or "مرة" or "مره" or "ساعات" or "ساعة" or "دقيقة" or "دقايق" or "كل";
 
     private static readonly HashSet<string> PerDay = ["باليوم", "يوميا", "يومياً", "يوميًا", "بالنهار", "اليوم"];
 

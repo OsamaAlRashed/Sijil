@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
+using Sijil.Commands.Abstractions;
 using Sijil.Commands.Models;
 using Sijil.Commands.Services;
 using Sijil.Core.Abstractions;
@@ -23,6 +24,7 @@ public sealed partial class ClaudeBridge(
     IReportService reports,
     INotesService notes,
     ICommandService commands,
+    IClaudeQueue queue,
     IDateTimeProvider dateTimeProvider,
     ISyncTarget target,
     IEventStore store,
@@ -97,6 +99,19 @@ public sealed partial class ClaudeBridge(
                     md.AppendLine($"- **{n.Title}**: {n.Body}");
                 md.AppendLine();
             }
+        }
+
+        var waiting = await queue.GetPendingAsync(cancellationToken);
+        if (waiting.Count > 0)
+        {
+            md.AppendLine("## أوامر ما فهمها سِجِل (صحّحها وابعتها)");
+            foreach (var q in waiting)
+                md.AppendLine($"- `#{q.Code}` {q.Text}");
+            md.AppendLine()
+              .AppendLine("لكل واحد: سطر بملف طلبات يبلّش بالرمز وبعدو الأمر بالشكل يلي سِجِل بيفهمو، مثلاً:")
+              .AppendLine($"`#{waiting[0].Code} ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام`")
+              .AppendLine("الأشكال يلي بيفهمها: `موعد [يوم] [ساعة] مع [حدا] ب[مكان]`، `مهمة [شي] [قبل صلاة]`، `ذكرني ب[شي] [N مرات باليوم | الساعة 8 و 2 و 8 | كل N ساعات] [لمدة N أيام]`، `ملاحظة: [نص]`.")
+              .AppendLine();
         }
 
         md.AppendLine("---")
@@ -191,7 +206,8 @@ public sealed partial class ClaudeBridge(
         foreach (var raw in content.Replace("\r", string.Empty).Split('\n'))
         {
             var line = raw.Trim().TrimStart('\uFEFF');
-            if (line.Length == 0 || line.StartsWith('#') || DoneItem().IsMatch(line))
+            // Markdown headings ("# …", "## …") are skipped; "#3f9a2 …" answers a queued command and is kept.
+            if (line.Length == 0 || DoneItem().IsMatch(line) || (line.StartsWith('#') && !QueueAnswer().IsMatch(line)))
                 continue;
 
             var text = Bullet().Replace(line, string.Empty).Trim();
@@ -202,9 +218,13 @@ public sealed partial class ClaudeBridge(
 
     private async Task<bool> ActAsync(string text, CancellationToken cancellationToken)
     {
+        // Claude's reading of a command Sijil queued for it: "#3f9a2 ذكرني بالدوا 3 مرات باليوم".
+        if (QueueAnswer().Match(text) is { Success: true } answer)
+            return (await queue.ResolveAsync(answer.Groups["code"].Value, answer.Groups["command"].Value, cancellationToken)).IsSucceeded;
+
         var parsed = commands.Preview(text);
 
-        if (parsed is { Kind: CommandKind.Appointment or CommandKind.Task, CanExecute: true })
+        if (parsed is { Kind: CommandKind.Appointment or CommandKind.Task or CommandKind.Reminder, CanExecute: true })
             return (await commands.ExecuteAsync(parsed, cancellationToken)).IsSucceeded;
 
         var note = await notes.CaptureAsync(text, string.Empty, [InboxTag], cancellationToken: cancellationToken);
@@ -213,6 +233,9 @@ public sealed partial class ClaudeBridge(
 
     [GeneratedRegex(@"^(?<indent>\s*)- \[ \]\s+(?<text>.+?)\s*$")]
     private static partial Regex OpenItem();
+
+    [GeneratedRegex(@"^#(?<code>[0-9a-fA-F]{5})\s+(?<command>.+?)\s*$")]
+    private static partial Regex QueueAnswer();
 
     [GeneratedRegex(@"^[-*•]\s*\[[xX]\]")]
     private static partial Regex DoneItem();

@@ -5,6 +5,9 @@
 @inject IAgendaService Agenda
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject IClaudeQueue ClaudeQueue
+@inject AppSettings Settings
+@inject AppLifecycle Lifecycle
 
 <header class="page-header">
     <h1>شريط الأوامر</h1>
@@ -72,6 +75,14 @@
         </div>
     }
 
+    @if (_preview is { } unclear && (unclear.IsUnclear || !unclear.CanExecute))
+    {
+        <div class="card tight soft-purple" style="gap: 8px">
+            <span class="small">مو متأكد إني فهمتها منيح. بتقدر تعدّلها، أو تخلّي Claude يقرأها ويضيفها صح.</span>
+            <button type="button" class="btn" disabled="@_busy" @onclick="QueueForClaudeAsync">خلّي Claude يفهمها</button>
+        </div>
+    }
+
     <div class="row">
         <button type="submit" class="btn primary" style="flex: 2" disabled="@(_preview is null || !_preview.CanExecute || _busy)">حفظ · Enter</button>
         <a href="@(_preview?.Kind == CommandKind.Reminder ? "reminders" : "agenda/new")" class="btn" style="flex: 1">تفاصيل</a>
@@ -80,6 +91,26 @@
     @if (_message is not null)
     {
         <p class="small" style="color: var(--teal)">@_message</p>
+    }
+
+    @if (_waiting.Count > 0)
+    {
+        <div class="col" style="gap: 6px; border-top: 1px solid var(--divider); padding-top: 10px">
+            <span class="small muted">بانتظار Claude (@_waiting.Count)</span>
+            @foreach (var queued in _waiting)
+            {
+                var q = queued;
+                <div class="row" style="gap: 8px">
+                    <span class="mono small" style="color: var(--purple)">#@q.Code</span>
+                    <span class="grow small">@q.Text</span>
+                    <button type="button" class="link-btn small" aria-label="شيل" @onclick="() => DismissAsync(q)">شيل</button>
+                </div>
+            }
+            @if (!Settings.ClaudeInbox)
+            {
+                <span class="small muted">مشان Claude يرجّعها، شغّل «نفّذ الطلبات يلي بيبعتها Claude» من الإعدادات.</span>
+            }
+        </div>
     }
 
     <div class="col" style="gap: 0; border-top: 1px solid var(--divider); padding-top: 10px">
@@ -115,6 +146,35 @@
         _text = e.Value?.ToString() ?? "";
         _preview = _text.Trim().Length == 0 ? null : Commands.Preview(_text);
         _message = null;
+    }
+
+    private IReadOnlyList<QueuedCommand> _waiting = [];
+
+    protected override async Task OnInitializedAsync() => _waiting = await ClaudeQueue.GetPendingAsync();
+
+    /// <summary>Leaves the line for Claude: it shows in today.md, and Claude sends back what it means.</summary>
+    private async Task QueueForClaudeAsync()
+    {
+        _busy = true;
+        var queued = await ClaudeQueue.QueueAsync(_text);
+        _busy = false;
+
+        if (queued.IsFailed)
+        {
+            _message = queued.Message;
+            return;
+        }
+
+        (_text, _preview) = (string.Empty, null);
+        _message = $"انحفظت (#{queued.Value.Code}). Claude رح يفهمها ويضيفها: Duet بجولتو الجاية، أو قلّو بأي محادثة «صحّح أوامر سِجِل».";
+        _waiting = await ClaudeQueue.GetPendingAsync();
+        await Lifecycle.SyncNowAsync();
+    }
+
+    private async Task DismissAsync(QueuedCommand queued)
+    {
+        await ClaudeQueue.DismissAsync(queued.Id);
+        _waiting = await ClaudeQueue.GetPendingAsync();
     }
 
     /// <summary>A word to start with, from the Home Screen widget ("مهمة", "ذكرني").</summary>

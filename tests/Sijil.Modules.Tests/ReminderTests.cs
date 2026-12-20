@@ -143,3 +143,43 @@ public class ReminderParserTests
     public void WithoutATitle_HasAProblem()
         => Assert.False(Parse("ذكرني 3 مرات باليوم").CanExecute);
 }
+
+public class ReminderPhrasingTests
+{
+    private static readonly DateTimeOffset Now = FakeDateTimeProvider.At(2026, 12, 19, 15, 40);
+
+    [Theory]
+    [InlineData("ذكرني اشرب الدوا كل يوم ٣ مرات", "اشرب الدوا", 3, null)]
+    [InlineData("ذكرني بالدوا تلات مرات باليوم لمدة عشر ايام", "الدوا", 3, 10)]
+    [InlineData("ذكرني آخد الفيتامين كل يوم الصبح", "آخد الفيتامين", 1, null)]
+    [InlineData("ذكرني بالدوا الصبح والمسا لمدة أسبوع", "الدوا", 2, 7)]
+    [InlineData("ذكرني بالدوا مرتين يوميا لمدة 5 ايام", "الدوا", 2, 5)]
+    [InlineData("ذكرني بالقطرة ٤ مرات في اليوم لمدة اسبوعين", "القطرة", 4, 14)]
+    [InlineData("ذكرني بالدوا ٣ مرات كل يوم لعشر ايام", "الدوا", 3, 10)]
+    [InlineData("ذكرني آخد حبة الضغط قبل النوم", "آخد حبة الضغط", 1, null)]
+    [InlineData("ذكرني بالدوا عالفطور والغدا والعشا لأسبوع", "الدوا", 3, 7)]
+    public void Phrasings(string input, string title, int timesPerDay, int? days)
+    {
+        var command = CommandParser.Parse(input, Now, FakePrayerTimesProvider.Day);
+
+        Assert.Equal(CommandKind.Reminder, command.Kind);
+        Assert.Equal(title, command.Title);
+        Assert.Equal(timesPerDay, command.Times.Count);
+        Assert.Equal(days, command.Days);
+    }
+}
+
+public class UnclearCommandTests
+{
+    [Fact]
+    public void IsUnclear_Should_BeTrue_When_ScheduleWordsAreLeftInTheTitle()
+    {
+        var command = CommandParser.Parse("ذكرني بالدوا كل تاني يوم", FakeDateTimeProvider.At(2026, 12, 19, 15, 40), FakePrayerTimesProvider.Day);
+
+        Assert.True(command.IsUnclear);
+    }
+
+    [Fact]
+    public void IsUnclear_Should_BeFalse_When_EverythingWasUnderstood()
+        => Assert.False(CommandParser.Parse("ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام", FakeDateTimeProvider.At(2026, 12, 19, 15, 40), FakePrayerTimesProvider.Day).IsUnclear);
+}

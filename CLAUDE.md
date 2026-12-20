@@ -20,6 +20,9 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
 - To add something: `create_file` a NEW text file titled `SijilRequest <yyyy-MM-dd HHmm>`, one request per line
   (`موعد بكرا 5 مع أحمد`, `مهمة …`, anything else becomes a note). Never edit Sijil's files: the connector can't, and Sijil
   records each request file as handled (`claude.request.handled`), so a file runs once.
+- today.md may list «أوامر ما فهمها سِجِل» as `` `#3f9a2` raw text ``. Answer each with a request line `#3f9a2 <command Sijil parses>`
+  (forms are listed right there in today.md). That runs it and clears it from the queue (`commands.resolved`).
+- When the parser misses a phrasing, also add it to `ReminderPhrasingTests`/`CommandParserTests` and teach `CommandParser`.
 
 ## Code style (match his NuGet packages: EasyRefreshToken, EasyDriveFilesManager)
 - Folders per project: Abstractions, Services, Models, Events, Options, DependencyInjection.
