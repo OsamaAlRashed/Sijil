@@ -31,6 +31,45 @@ internal sealed class MauiClipboard : IClipboardService
 {
     public Task SetTextAsync(string text)
         => MainThread.InvokeOnMainThreadAsync(() => Clipboard.Default.SetTextAsync(text));
+
+    public async Task<(string ContentType, byte[] Data)?> GetImageAsync()
+    {
+#if ANDROID
+        try
+        {
+            var context = Android.App.Application.Context;
+            var uri = await MainThread.InvokeOnMainThreadAsync(() =>
+            {
+                var manager = (Android.Content.ClipboardManager?)context.GetSystemService(Android.Content.Context.ClipboardService);
+                var clip = manager?.PrimaryClip;
+                return clip is { ItemCount: > 0 } ? clip.GetItemAt(0)?.Uri : null;
+            });
+
+            if (uri is null || context.ContentResolver is not { } resolver)
+                return null;
+
+            var type = resolver.GetType(uri);
+            if (type is null || !type.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            await using var input = resolver.OpenInputStream(uri);
+            if (input is null)
+                return null;
+
+            using var buffer = new MemoryStream();
+            await input.CopyToAsync(buffer);
+            return (type, buffer.ToArray());
+        }
+        catch (Exception)
+        {
+            // Another app's picture we aren't allowed to read: same as nothing on the clipboard.
+            return null;
+        }
+#else
+        await Task.CompletedTask;
+        return null;
+#endif
+    }
 }
 
 internal sealed class MauiLocationService : ILocationService

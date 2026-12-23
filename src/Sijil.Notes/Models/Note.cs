@@ -16,6 +16,9 @@ public sealed record Note(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
+    /// <summary>Pictures in the note, oldest first.</summary>
+    public IReadOnlyList<NoteImage> Images { get; init; } = [];
+
     /// <summary>Notes without tags wait in the inbox until they're sorted.</summary>
     public bool IsInInbox => Tags.Count == 0 && !IsArchived;
 }

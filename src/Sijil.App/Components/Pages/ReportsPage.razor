@@ -97,13 +97,36 @@
     </section>
 
     <section class="col">
-        <div class="row between baseline"><h2>الورد</h2><span class="mono small" style="color: var(--purple)">@_week.Sum(r => r.Wird.PagesReadToday) / @_week.Sum(r => r.Wird.Plan.PagesPerDay) ص</span></div>
-        <div class="card tight bars">
-            @foreach (var r in _week)
+        <div class="row between baseline">
+            <h2>الورد</h2>
+            <span class="small" style="color: var(--purple)">قرأت <span class="mono">@_week.Sum(r => r.Wird.PagesReadToday)</span> صفحة</span>
+        </div>
+        <div class="card col" style="gap: 10px">
+            @foreach (var r in _week.AsEnumerable().Reverse())
             {
-                var pct = Math.Min(100, r.Wird.PagesReadToday * 100 / Math.Max(1, r.Wird.Plan.PagesPerDay));
-                <div><div class="b" style="height: @(Math.Max(4, pct * 0.8))%; @(pct < 100 ? "background: var(--amber)" : "")"></div><span class="mono small muted">@r.Wird.PagesReadToday</span></div>
+                var read = r.Wird.PagesReadToday;
+                var plan = Math.Max(1, r.Wird.Plan.PagesPerDay);
+                var pct = Math.Min(100, read * 100 / plan);
+                <div class="wird-day @(r.Date == Clock.Today ? "today" : "")">
+                    <span class="d">@(r.Date == Clock.Today ? "اليوم" : ArabicDate.DayName(r.Date.DayOfWeek)) <span class="muted mono">@r.Date.Day</span></span>
+                    <div class="meter"><span style="width: @pct%; background: @(read >= plan ? "var(--purple)" : "var(--amber)")"></span></div>
+                    <span class="n">
+                        @if (read == 0)
+                        {
+                            <span class="muted">—</span>
+                        }
+                        else
+                        {
+                            <b class="mono">@read</b><span class="muted"> ص</span>
+                        }
+                    </span>
+                    @if (read > 0)
+                    {
+                        <span class="range small muted">@(read == 1 ? $"صفحة {r.Wird.NextPage - 1}" : $"من صفحة {r.Wird.NextPage - read} لـ {r.Wird.NextPage - 1}")</span>
+                    }
+                </div>
             }
+            <span class="small muted" style="border-top: 1px solid var(--divider); padding-top: 8px">الخطة @_week[^1].Wird.Plan.PagesPerDay صفحات باليوم · @_week.Count(r => r.Wird.PagesReadToday >= r.Wird.Plan.PagesPerDay) من 7 أيام خلّصت فيها الورد</span>
         </div>
     </section>
 

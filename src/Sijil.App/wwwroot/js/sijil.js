@@ -97,6 +97,78 @@ window.sijil = {
         preload(url) { const a = new Audio(); a.preload = "auto"; a.src = url; }
     },
 
+    /** Pictures for notes: pasted, picked, or read from the clipboard; always shrunk before they reach .NET. */
+    images: {
+        maxSide: 1600,
+        quality: 0.82,
+
+        /** Any image (Blob or data URL) → { type, data } as a JPEG (PNG if it has transparency and is small). */
+        async shrink(source) {
+            const url = typeof source === "string" ? source : URL.createObjectURL(source);
+            try {
+                const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+                const scale = Math.min(1, this.maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+                const ctx = canvas.getContext("2d");
+                ctx.fillStyle = "#fff";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const dataUrl = canvas.toDataURL("image/jpeg", this.quality);
+                return { type: "image/jpeg", data: dataUrl.substring(dataUrl.indexOf(",") + 1) };
+            } finally {
+                if (typeof source !== "string") URL.revokeObjectURL(url);
+            }
+        },
+
+        /** Same as shrink, as "type,base64" (a plain string crosses to .NET without any JSON). */
+        async shrinkText(source) { const r = await this.shrink(source); return r.type + "," + r.data; },
+
+        async send(dotnet, blob) {
+            try { const r = await this.shrink(blob); await dotnet.invokeMethodAsync("AddImage", r.type, r.data); }
+            catch { await dotnet.invokeMethodAsync("ImageFailed"); }
+        },
+
+        /** Pasting into the note (keyboard paste, long-press paste) picks up pictures; text pastes as usual. */
+        watch(element, dotnet) {
+            element._sijilPaste = e => {
+                const files = [...(e.clipboardData?.items ?? [])].filter(i => i.kind === "file" && i.type.startsWith("image/")).map(i => i.getAsFile());
+                if (files.length === 0) return;
+                e.preventDefault();
+                files.forEach(f => this.send(dotnet, f));
+            };
+            element.addEventListener("paste", element._sijilPaste);
+        },
+
+        unwatch(element) {
+            if (element?._sijilPaste) element.removeEventListener("paste", element._sijilPaste);
+        },
+
+        /** Opens the gallery / file picker. */
+        pick(dotnet) {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = "image/*";
+            input.multiple = true;
+            input.onchange = () => [...input.files].forEach(f => this.send(dotnet, f));
+            input.click();
+        },
+
+        /** The web clipboard (desktop): true if it held a picture. */
+        async fromClipboard(dotnet) {
+            try {
+                if (!navigator.clipboard?.read) return false;
+                let found = false;
+                for (const item of await navigator.clipboard.read()) {
+                    const type = item.types.find(t => t.startsWith("image/"));
+                    if (type) { found = true; await this.send(dotnet, await item.getType(type)); }
+                }
+                return found;
+            } catch { return false; }
+        }
+    },
+
     keepAwake: async on => {
         try {
             if (on && "wakeLock" in navigator) window._sijilLock = await navigator.wakeLock.request("screen");

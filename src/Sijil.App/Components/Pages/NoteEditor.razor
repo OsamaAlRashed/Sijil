@@ -3,6 +3,9 @@
 @inject INotesService Notes
 @inject IQuranTextSource Quran
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IClipboardService Clipboard
+@implements IAsyncDisposable
 
 <header class="page-header" style="align-items: center">
     <a href="notes" class="link-btn">الملاحظات</a>
@@ -27,7 +30,30 @@
 }
 
 <label for="body" class="sr-only">النص</label>
-<textarea id="body" class="input" rows="12" placeholder="اكتب…" @bind="_body"></textarea>
+<textarea id="body" class="input" rows="12" placeholder="اكتب… (وفيك تلصق صورة هون)" @bind="_body" @ref="_bodyRef"></textarea>
+
+@if (_images.Count > 0)
+{
+    <div class="note-images">
+        @foreach (var image in _images)
+        {
+            var img = image;
+            <figure>
+                <img src="@img.DataUrl" alt="صورة بالملاحظة" @onclick="() => _viewing = img" />
+                <button class="remove" aria-label="شيل الصورة" @onclick="() => RemoveImage(img)">×</button>
+            </figure>
+        }
+    </div>
+}
+
+<div class="row" style="gap: 8px">
+    <button class="btn grow" disabled="@_pasting" @onclick="PasteImageAsync">📋 الصق صورة</button>
+    <button class="btn grow" @onclick="PickImageAsync">🖼 اختار صورة</button>
+</div>
+@if (_imageHint is not null)
+{
+    <p class="small muted" style="margin: 0">@_imageHint</p>
+}
 
 <div class="row">
     <button class="btn grow" @onclick="() => _pinned = !_pinned">@(_pinned ? "مثبّتة ✓" : "ثبّت فوق")</button>
@@ -40,6 +66,14 @@
 @if (_error is not null)
 {
     <p class="error">@_error</p>
+}
+
+@if (_viewing is { } shown)
+{
+    <div class="image-viewer" role="dialog" aria-label="الصورة" @onclick="() => _viewing = null">
+        <img src="@shown.DataUrl" alt="" />
+        <span class="small">اضغط بأي محل لتسكّر</span>
+    </div>
 }
 
 @code {
@@ -56,6 +90,20 @@
     private string? _error;
     private bool _busy;
 
+    /// <summary>A picture in the editor: saved ones have an id; new ones are added when the note is saved.</summary>
+    private sealed record EditorImage(Guid? Id, string ContentType, string Data)
+    {
+        public string DataUrl => $"data:{ContentType};base64,{Data}";
+    }
+
+    private readonly List<EditorImage> _images = [];
+    private readonly List<Guid> _removedImages = [];
+    private EditorImage? _viewing;
+    private ElementReference _bodyRef;
+    private DotNetObjectReference<NoteEditor>? _self;
+    private bool _pasting;
+    private string? _imageHint;
+
     protected override async Task OnInitializedAsync()
     {
         if (Id is { } id)
@@ -70,6 +118,7 @@
             (_title, _body, _pinned, _wasPinned) = (note.Title, note.Body, note.IsPinned, note.IsPinned);
             _tags = string.Join(' ', note.Tags.Select(t => "#" + t));
             _status = $"آخر تعديل {note.UpdatedAt:HH:mm}";
+            _images.AddRange(note.Images.Select(i => new EditorImage(i.Id, i.ContentType, i.Data)));
 
             if (note.Ayah is { } linked)
                 _ayah = (await Quran.GetAyahAsync(linked)).Value;
@@ -88,10 +137,83 @@
 
     private IEnumerable<string> Tags => _tags.Split(' ', ',', '،').Where(t => t.Trim('#').Length > 0);
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        _self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("sijil.images.watch", _bodyRef, _self);
+    }
+
+    [JSInvokable]
+    public Task AddImage(string contentType, string data)
+    {
+        _images.Add(new EditorImage(null, contentType, data));
+        _imageHint = null;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task ImageFailed()
+    {
+        _imageHint = "ما قدرت إفتح هالصورة.";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PasteImageAsync()
+    {
+        _pasting = true;
+        _imageHint = null;
+
+        try
+        {
+            // Android's web view can't read pictures off the clipboard, so ask the phone first.
+            if (await Clipboard.GetImageAsync() is { } native)
+            {
+                var shrunk = await JS.InvokeAsync<string>("sijil.images.shrinkText", $"data:{native.ContentType};base64,{Convert.ToBase64String(native.Data)}");
+                var comma = shrunk.IndexOf(',');
+                await AddImage(shrunk[..comma], shrunk[(comma + 1)..]);
+            }
+            else if (!await JS.InvokeAsync<bool>("sijil.images.fromClipboard", _self))
+            {
+                _imageHint = "ما لقيت صورة بالحافظة. انسخ صورة (Copy) وارجع جرّب، أو اختار وحدة من المعرض.";
+            }
+        }
+        catch (JSException)
+        {
+            _imageHint = "ما قدرت إقرا الصورة يلي بالحافظة.";
+        }
+        finally
+        {
+            _pasting = false;
+        }
+    }
+
+    private async Task PickImageAsync() => await JS.InvokeVoidAsync("sijil.images.pick", _self);
+
+    private void RemoveImage(EditorImage image)
+    {
+        _images.Remove(image);
+        if (image.Id is { } id)
+            _removedImages.Add(id);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("sijil.images.unwatch", _bodyRef); }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+        _self?.Dispose();
+    }
+
     private async Task SaveAsync()
     {
         _busy = true;
         Guid noteId;
+
+        if (string.IsNullOrWhiteSpace(_title) && string.IsNullOrWhiteSpace(_body) && _images.Count > 0)
+            _title = "صورة";
 
         if (Id is { } id)
         {
@@ -108,6 +230,15 @@
 
         if (_pinned != _wasPinned)
             await Notes.PinAsync(noteId, _pinned);
+
+        foreach (var removed in _removedImages)
+            await Notes.RemoveImageAsync(noteId, removed);
+
+        foreach (var added in _images.Where(i => i.Id is null))
+        {
+            var result = await Notes.AddImageAsync(noteId, added.ContentType, added.Data);
+            if (result.IsFailed) { Fail(result.Message); return; }
+        }
 
         Navigation.NavigateTo("notes");
     }

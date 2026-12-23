@@ -241,3 +241,50 @@ public class NoteArchiveTests
         Assert.Single(await sut.GetAsync());
     }
 }
+
+public class NoteImageTests
+{
+    private static readonly string Png = Convert.ToBase64String([0x89, 0x50, 0x4E, 0x47, 1, 2, 3]);
+
+    [Fact]
+    public async Task AddImageAsync_Should_KeepThePictureWithTheNote()
+    {
+        // Arrange
+        var sut = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 23, 22, 0)).Services.GetRequiredService<INotesService>();
+        var note = (await sut.CaptureAsync("إيصال", "")).Value!;
+
+        // Act
+        var image = await sut.AddImageAsync(note.Id, "image/png", Png);
+        var saved = (await sut.GetAsync()).Single();
+
+        // Assert
+        Assert.True(image.IsSucceeded);
+        Assert.Equal(Png, Assert.Single(saved.Images).Data);
+        Assert.StartsWith("data:image/png;base64,", saved.Images[0].DataUrl);
+    }
+
+    [Fact]
+    public async Task RemoveImageAsync_Should_TakeThePictureOut()
+    {
+        var sut = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 23, 22, 0)).Services.GetRequiredService<INotesService>();
+        var note = (await sut.CaptureAsync("إيصال", "")).Value!;
+        var image = (await sut.AddImageAsync(note.Id, "image/png", Png)).Value!;
+
+        await sut.RemoveImageAsync(note.Id, image.Id);
+
+        Assert.Empty((await sut.GetAsync()).Single().Images);
+    }
+
+    [Theory]
+    [InlineData("text/plain", "aGVsbG8=")]
+    [InlineData("image/png", "not base64!")]
+    public async Task AddImageAsync_Should_Fail_When_ItIsNotAPicture(string type, string data)
+    {
+        var sut = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 23, 22, 0)).Services.GetRequiredService<INotesService>();
+        var note = (await sut.CaptureAsync("x", "")).Value!;
+
+        var result = await sut.AddImageAsync(note.Id, type, data);
+
+        Assert.True(result.IsFailed);
+    }
+}

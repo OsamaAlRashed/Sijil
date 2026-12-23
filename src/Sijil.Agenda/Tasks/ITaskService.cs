@@ -18,8 +18,12 @@ public interface ITaskService
 
     Task<SijilResult<TodoItem>> RemoveAsync(Guid taskId, CancellationToken cancellationToken = default);
 
+    /// <summary>Tasks finished in the last <paramref name="days"/> days (today included), newest first.</summary>
+    Task<IReadOnlyList<TodoItem>> GetCompletedAsync(int days, CancellationToken cancellationToken = default);
+
     /// <summary>
-    /// The tasks of <paramref name="date"/>. For today, unfinished tasks from earlier days are included.
+    /// The tasks of <paramref name="date"/>. For today, unfinished tasks from earlier days are included,
+    /// and so are earlier tasks finished today (so ticking one doesn't make it vanish).
     /// </summary>
     Task<IReadOnlyList<TodoItem>> GetDayAsync(DateOnly date, CancellationToken cancellationToken = default);
 }

@@ -11,6 +11,12 @@ namespace Sijil.App.Services;
 public interface IClipboardService
 {
     Task SetTextAsync(string text);
+
+    /// <summary>
+    /// The picture on the clipboard, read natively where the web view can't (Android). Null when there's none
+    /// or the platform leaves it to the page (navigator.clipboard).
+    /// </summary>
+    Task<(string ContentType, byte[] Data)?> GetImageAsync();
 }
 
 /// <summary>The device's location, for prayer times. Implemented per platform.</summary>

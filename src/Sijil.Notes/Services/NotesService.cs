@@ -63,6 +63,33 @@ public sealed class NotesService(IEventStore store, IDateTimeProvider dateTimePr
     }
 
     /// <inheritdoc/>
+    public async Task<SijilResult<NoteImage>> AddImageAsync(Guid noteId, string contentType, string data, CancellationToken cancellationToken = default)
+    {
+        if (!contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            return SijilResult.Failed<NoteImage>("هاد مو صورة.");
+
+        var bytes = new byte[data.Length];
+        if (!Convert.TryFromBase64String(data, bytes, out var length) || length == 0)
+            return SijilResult.Failed<NoteImage>("ما قدرت إقرا الصورة.");
+
+        if (length > NoteImage.MaxBytes)
+            return SijilResult.Failed<NoteImage>("الصورة كبيرة كتير.");
+
+        var all = await ProjectAsync(cancellationToken);
+        if (!all.TryGetValue(noteId, out var note) || note.IsArchived)
+            return SijilResult.Failed<NoteImage>("الملاحظة مو موجودة.");
+
+        var image = new NoteImage(Guid.CreateVersion7(dateTimeProvider.Now), contentType.ToLowerInvariant(), data);
+        var appended = await store.AppendAsync(new NoteImageAdded(noteId, image.Id, image.ContentType, image.Data), cancellationToken);
+        return appended.Map(_ => image);
+    }
+
+    /// <inheritdoc/>
+    public Task<SijilResult<Note>> RemoveImageAsync(Guid noteId, Guid imageId, CancellationToken cancellationToken = default)
+        => ChangeAsync(noteId, new NoteImageRemoved(noteId, imageId),
+            (n, at) => n with { Images = n.Images.Where(i => i.Id != imageId).ToList(), UpdatedAt = at }, cancellationToken);
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<Note>> GetArchivedAsync(CancellationToken cancellationToken = default)
         => (await ProjectAsync(cancellationToken)).Values.Where(n => n.IsArchived).OrderByDescending(n => n.UpdatedAt).ToList();
 
@@ -126,6 +153,14 @@ public sealed class NotesService(IEventStore store, IDateTimeProvider dateTimePr
 
                 case NoteRestored e when notes.TryGetValue(e.NoteId, out var restored):
                     notes[restored.Id] = restored with { IsArchived = false, UpdatedAt = at };
+                    break;
+
+                case NoteImageAdded e when notes.TryGetValue(e.NoteId, out var n):
+                    notes[n.Id] = n with { Images = [.. n.Images, new NoteImage(e.ImageId, e.ContentType, e.Data)], UpdatedAt = at };
+                    break;
+
+                case NoteImageRemoved e when notes.TryGetValue(e.NoteId, out var n):
+                    notes[n.Id] = n with { Images = n.Images.Where(i => i.Id != e.ImageId).ToList(), UpdatedAt = at };
                     break;
             }
         }

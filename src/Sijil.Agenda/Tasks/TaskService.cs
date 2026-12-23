@@ -55,12 +55,27 @@ public sealed class TaskService(IEventStore store, IDateTimeProvider dateTimePro
         var today = dateTimeProvider.Today;
 
         return all.Values
-            .Where(t => t.Date == date || (date == today && t.Date < today && !t.IsDone))
+            .Where(t => t.Date == date || (date == today && t.Date < today && (!t.IsDone || LocalDay(t.CompletedAt) == today)))
             .OrderBy(t => t.IsDone)
             .ThenBy(t => t.Due ?? DateTimeOffset.MaxValue)
             .ThenBy(t => t.Date)
             .ToList();
     }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<TodoItem>> GetCompletedAsync(int days, CancellationToken cancellationToken = default)
+    {
+        var all = await ProjectAsync(cancellationToken);
+        var since = dateTimeProvider.Today.AddDays(-Math.Max(0, days - 1));
+
+        return all.Values
+            .Where(t => t.IsDone && LocalDay(t.CompletedAt) >= since)
+            .OrderByDescending(t => t.CompletedAt)
+            .ToList();
+    }
+
+    private DateOnly? LocalDay(DateTimeOffset? at)
+        => at is { } a ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(a, dateTimeProvider.TimeZone).DateTime) : null;
 
     private async Task<SijilResult<TodoItem>> ChangeAsync<TEvent>(
         Guid taskId,

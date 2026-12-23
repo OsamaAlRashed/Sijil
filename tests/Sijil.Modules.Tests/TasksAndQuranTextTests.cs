@@ -31,6 +31,46 @@ public class TaskTests
     }
 
     [Fact]
+    public async Task GetDayAsync_Should_KeepAnOverdueTask_When_ItIsTickedToday()
+    {
+        // Arrange
+        var (services, clock) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 18, 9, 0));
+        var sut = services.GetRequiredService<ITaskService>();
+        var task = await sut.AddAsync("من مبارح");
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 9, 0);
+
+        // Act
+        await sut.CompleteAsync(task.Value!.Id);
+        var today = await sut.GetDayAsync(new DateOnly(2026, 12, 19));
+
+        // Assert
+        Assert.True(Assert.Single(today).IsDone);
+    }
+
+    [Fact]
+    public async Task GetCompletedAsync_Should_ListRecentlyFinishedTasks_NewestFirst()
+    {
+        // Arrange
+        var (services, clock) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 10, 9, 0));
+        var sut = services.GetRequiredService<ITaskService>();
+        var old = await sut.AddAsync("قديمة");
+        await sut.CompleteAsync(old.Value!.Id);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 18, 9, 0);
+        var first = await sut.AddAsync("أولى");
+        await sut.CompleteAsync(first.Value!.Id);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 9, 0);
+        var second = await sut.AddAsync("تانية");
+        await sut.CompleteAsync(second.Value!.Id);
+        await sut.AddAsync("لسا");
+
+        // Act
+        var done = await sut.GetCompletedAsync(7);
+
+        // Assert
+        Assert.Equal(["تانية", "أولى"], done.Select(t => t.Title));
+    }
+
+    [Fact]
     public async Task RemoveAsync_HidesTheTask()
     {
         var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 9, 0));

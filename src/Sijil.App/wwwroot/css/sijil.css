@@ -235,7 +235,7 @@ textarea.input { resize: vertical; line-height: 1.7; }
 .matrix .cell { height: 20px; border-radius: 5px; background: var(--faint); }
 .matrix .cell.ok { background: var(--teal); } .matrix .cell.late { background: var(--amber); }
 .matrix .cell.out { background: var(--orange); } .matrix .cell.missed { background: transparent; border: 1.5px dashed var(--orange); }
-.bars { display: flex; gap: 8px; align-items: flex-end; height: 96px; }
+.bars, .card.bars { display: flex; flex-direction: row; gap: 8px; align-items: flex-end; height: 96px; }
 .bars > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; }
 .bars .b { width: 100%; border-radius: 5px; background: var(--purple); }
 .calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
@@ -363,3 +363,19 @@ textarea.input { resize: vertical; line-height: 1.7; }
 .meter-row { display: grid; grid-template-columns: 96px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; }
 .meter { height: 6px; border-radius: 3px; background: var(--faint); overflow: hidden; }
 .meter > span { display: block; height: 100%; background: var(--teal); border-radius: 3px; }
+
+/* ===== Weekly wird, a row per day ===== */
+.wird-day { display: grid; grid-template-columns: 92px 1fr 48px; grid-template-areas: "d m n" ". r r"; align-items: center; column-gap: 10px; row-gap: 2px; font-size: 13px; }
+.wird-day .d { grid-area: d; } .wird-day .meter { grid-area: m; } .wird-day .n { grid-area: n; text-align: end; } .wird-day .range { grid-area: r; font-size: 11px; }
+.wird-day.today .d { color: var(--purple); font-weight: 600; }
+
+/* ===== Pictures in notes ===== */
+.note-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.note-images figure { position: relative; margin: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.note-images img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+.note-images .remove { position: absolute; top: 4px; inset-inline-end: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.note-thumbs { display: flex; gap: 6px; align-items: center; }
+.note-thumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
+.note-thumbs .more { font-size: 12px; color: var(--muted); }
+.image-viewer { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: #ddd; }
+.image-viewer img { max-width: 100%; max-height: 85vh; object-fit: contain; border-radius: 8px; }

@@ -66,10 +66,34 @@
     </section>
 }
 
+@if (_done.Count > 0)
+{
+    <section class="col">
+        <div class="row between baseline"><h2>خلصت مؤخراً</h2><span class="small muted">آخر 14 يوم · @_done.Count</span></div>
+        <div class="card tight" style="gap: 0">
+            @foreach (var task in _done.Take(_showAllDone ? int.MaxValue : 8))
+            {
+                var t = task;
+                <div class="task done">
+                    <input type="checkbox" aria-label="@t.Title" checked @onchange="() => ToggleAsync(t)" />
+                    <span class="grow">@t.Title</span>
+                    <span class="chip">@DoneLabel(t)</span>
+                </div>
+            }
+            @if (_done.Count > 8 && !_showAllDone)
+            {
+                <button class="link-btn small" style="min-height: 40px" @onclick="() => _showAllDone = true">عرض الكل (@_done.Count)</button>
+            }
+        </div>
+        <span class="small muted">شيل العلامة لترجّع المهمة.</span>
+    </section>
+}
+
 @if (_error is not null) { <p class="error">@_error</p> }
 
 @code {
-    private IReadOnlyList<TodoItem> _today = [], _tomorrow = [];
+    private IReadOnlyList<TodoItem> _today = [], _tomorrow = [], _done = [];
+    private bool _showAllDone;
     private Guid? _editing;
     private string _editTitle = string.Empty, _newTask = string.Empty;
     private DateOnly _editDate;
@@ -87,6 +111,19 @@
     {
         _today = await Tasks.GetDayAsync(Clock.Today);
         _tomorrow = (await Tasks.GetDayAsync(Clock.Today.AddDays(1))).Where(t => t.Date > Clock.Today).ToList();
+        var shown = _today.Concat(_tomorrow).Select(t => t.Id).ToHashSet();
+        _done = (await Tasks.GetCompletedAsync(14)).Where(t => !shown.Contains(t.Id)).ToList();
+    }
+
+    private string DoneLabel(TodoItem task)
+    {
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(task.CompletedAt!.Value, Clock.TimeZone).DateTime);
+        return (Clock.Today.DayNumber - day.DayNumber) switch
+        {
+            0 => "اليوم",
+            1 => "مبارح",
+            _ => $"{ArabicDate.DayName(day.DayOfWeek)} {day.Day}",
+        };
     }
 
     private void StartEdit(TodoItem task)

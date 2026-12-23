@@ -60,6 +60,16 @@
         {
             <p class="small text-2" style="line-height: 1.6">@Preview(note.Body)</p>
         }
+        @if (note.Images.Count > 0)
+        {
+            <div class="note-thumbs">
+                @foreach (var image in note.Images.Take(3))
+                {
+                    <img src="@image.DataUrl" alt="" loading="lazy" />
+                }
+                @if (note.Images.Count > 3) { <span class="more">+@(note.Images.Count - 3)</span> }
+            </div>
+        }
         <div class="row small">
             @foreach (var tag in note.Tags)
             {

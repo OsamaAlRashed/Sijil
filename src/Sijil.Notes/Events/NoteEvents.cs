@@ -18,3 +18,10 @@ public sealed record NoteArchived(Guid NoteId) : ISijilEvent;
 /// <summary>An archived note brought back.</summary>
 [SijilEvent("notes.restored")]
 public sealed record NoteRestored(Guid NoteId) : ISijilEvent;
+
+/// <summary>A picture pasted or picked into a note. <paramref name="Data"/> is base64.</summary>
+[SijilEvent("notes.image_added")]
+public sealed record NoteImageAdded(Guid NoteId, Guid ImageId, string ContentType, string Data) : ISijilEvent;
+
+[SijilEvent("notes.image_removed")]
+public sealed record NoteImageRemoved(Guid NoteId, Guid ImageId) : ISijilEvent;
