@@ -1,6 +1,8 @@
 namespace Sijil.Notes.Models;
 
 /// <summary>A picture attached to a note, kept in the event log (so it syncs with everything else).</summary>
+/// <param name="Id">Identifies the picture within its note.</param>
+/// <param name="ContentType">The picture's MIME type, such as <c>image/jpeg</c>.</param>
 /// <param name="Data">The image bytes, base64-encoded.</param>
 public sealed record NoteImage(Guid Id, string ContentType, string Data)
 {
