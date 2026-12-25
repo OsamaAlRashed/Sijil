@@ -28,6 +28,29 @@ public sealed class ClaudeQueue(IEventStore store, ICommandService commands, IDa
     }
 
     /// <inheritdoc/>
+    public async Task<SijilResult<QueuedCommand>> QueueVoiceAsync(string transcript, string audioType, string audioData, CancellationToken cancellationToken = default)
+    {
+        if (!audioType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
+            return SijilResult.Failed<QueuedCommand>("هاد مو تسجيل صوت.");
+
+        var bytes = new byte[audioData.Length];
+        if (!Convert.TryFromBase64String(audioData, bytes, out var length) || length == 0)
+            return SijilResult.Failed<QueuedCommand>("التسجيل فاضي.");
+
+        if (length > VoiceRecording.MaxBytes)
+            return SijilResult.Failed<QueuedCommand>("التسجيل طويل كتير.");
+
+        var now = dateTimeProvider.Now;
+        var queued = new VoiceCommandQueued(Guid.CreateVersion7(now), (transcript ?? string.Empty).Trim(), audioType.ToLowerInvariant(), audioData);
+        var appended = await store.AppendAsync(queued, cancellationToken);
+
+        return appended.Map(_ => ToQueued(queued, now));
+    }
+
+    private static QueuedCommand ToQueued(VoiceCommandQueued v, DateTimeOffset at)
+        => new(v.CommandId, CodeOf(v.CommandId), v.Text, at) { Voice = new VoiceRecording(v.AudioType, v.AudioData) };
+
+    /// <inheritdoc/>
     public async Task<IReadOnlyList<QueuedCommand>> GetPendingAsync(CancellationToken cancellationToken = default)
     {
         var events = await store.ReadEventsAsync(Stream, cancellationToken);
@@ -39,6 +62,9 @@ public sealed class ClaudeQueue(IEventStore store, ICommandService commands, IDa
             {
                 case CommandQueued q:
                     pending[q.CommandId] = new QueuedCommand(q.CommandId, CodeOf(q.CommandId), q.Text, recorded.Envelope.OccurredAt);
+                    break;
+                case VoiceCommandQueued v:
+                    pending[v.CommandId] = ToQueued(v, recorded.Envelope.OccurredAt);
                     break;
                 case CommandResolved r:
                     pending.Remove(r.CommandId);

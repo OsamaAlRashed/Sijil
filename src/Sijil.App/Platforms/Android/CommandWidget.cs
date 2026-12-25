@@ -24,6 +24,7 @@ public sealed class CommandWidget : AppWidgetProvider
         views.SetOnClickPendingIntent(Resource.Id.widget_bar, Open(context, 1, AppLinks.Command()));
         views.SetOnClickPendingIntent(Resource.Id.widget_task, Open(context, 2, AppLinks.Command("مهمة")));
         views.SetOnClickPendingIntent(Resource.Id.widget_reminder, Open(context, 3, AppLinks.Command("ذكرني")));
+        views.SetOnClickPendingIntent(Resource.Id.widget_voice, Open(context, 4, AppLinks.Voice()));
 
         foreach (var id in appWidgetIds)
             appWidgetManager.UpdateAppWidget(id, views);

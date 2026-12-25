@@ -54,6 +54,11 @@ public static class MauiProgram
             .AddSingleton<ISecureStore, MauiSecureStore>()
             .AddSingleton<IBrowserLauncher, MauiBrowserLauncher>()
             .AddSingleton<IClipboardService, MauiClipboard>()
+#if ANDROID
+            .AddSingleton<IVoiceInput, Sijil.App.Droid.AndroidVoiceInput>()
+#else
+            .AddSingleton<IVoiceInput, NoVoiceInput>()
+#endif
             .AddSingleton<ILocationService, MauiLocationService>()
             .AddSingleton<LocalNotifications>()
             .AddSingleton<IAppNotifications>(sp => sp.GetRequiredService<LocalNotifications>())

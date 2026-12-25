@@ -209,6 +209,44 @@ public class ClaudeQueueTests
     }
 
     [Fact]
+    public async Task QueueVoiceAsync_Should_ListTheTranscriptForClaude_And_RunItsReading()
+    {
+        // Arrange
+        var folder = Path.Combine(Path.GetTempPath(), "sijil-voice-" + Guid.NewGuid().ToString("N"));
+        var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 25, 15, 50), s => s.AddSijilFolderSync(folder));
+        var sut = services.GetRequiredService<IClaudeQueue>();
+        var audio = Convert.ToBase64String("#!AMR\n"u8.ToArray());
+        var bridge = services.GetRequiredService<ClaudeBridge>();
+        var target = services.GetRequiredService<ISyncTarget>();
+
+        // Act
+        var queued = (await sut.QueueVoiceAsync("مو عيد بكرا خمسة مع احمد", "audio/amr", audio)).Value!;
+        await bridge.WriteSummaryAsync();
+        var summary = await target.ReadTextAsync(SyncPaths.ClaudeSummary);
+        var pending = Assert.Single(await sut.GetPendingAsync());
+        await target.WriteTextAsync($"{SyncPaths.ClaudeRequests}/SijilRequest v.md", $"#{queued.Code} موعد بكرا 5 مع أحمد\n");
+        await bridge.ImportRequestsAsync();
+
+        // Assert
+        Assert.Contains($"#{queued.Code}` 🎙", summary);
+        Assert.Equal(audio, pending.Voice!.Data);
+        Assert.Empty(await sut.GetPendingAsync());
+        Assert.Single(await services.GetRequiredService<IAgendaService>().GetDayAsync(new DateOnly(2026, 12, 26)));
+    }
+
+    [Theory]
+    [InlineData("image/png", "aGVsbG8=")]
+    [InlineData("audio/amr", "")]
+    public async Task QueueVoiceAsync_Should_Fail_When_ItIsNotARecording(string type, string data)
+    {
+        var sut = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 25, 15, 50)).Services.GetRequiredService<IClaudeQueue>();
+
+        var result = await sut.QueueVoiceAsync("x", type, data);
+
+        Assert.True(result.IsFailed);
+    }
+
+    [Fact]
     public async Task DismissAsync_Should_TakeTheCommandOffTheQueue()
     {
         var (services, _) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 15, 40));

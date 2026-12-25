@@ -128,3 +128,42 @@ public sealed class SyncTargetSelector(AppSettings settings, GoogleDriveSyncTarg
         return _folder;
     }
 }
+
+
+/// <summary>What the phone heard, and the recording when the phone kept it.</summary>
+public sealed record VoiceInputResult(string Transcript, string? AudioType, byte[]? Audio, string? Error = null)
+{
+    public bool HasAudio => Audio is { Length: > 0 } && AudioType is not null;
+}
+
+/// <summary>
+/// Spoken commands. On Android: the phone's own speech screen (Google), which returns the words and the recording.
+/// Elsewhere it isn't offered (<see cref="IsSupported"/> is false).
+/// </summary>
+public interface IVoiceInput
+{
+    bool IsSupported { get; }
+
+    /// <summary>Whether a recording can be played back here (AMR plays natively on Android, not in a web view).</summary>
+    bool CanPlay { get; }
+
+    /// <summary>Listens once. Null when the user backed out.</summary>
+    Task<VoiceInputResult?> ListenAsync();
+
+    Task PlayAsync(string contentType, string base64);
+
+    void Stop();
+}
+
+internal sealed class NoVoiceInput : IVoiceInput
+{
+    public bool IsSupported => false;
+
+    public bool CanPlay => false;
+
+    public Task<VoiceInputResult?> ListenAsync() => Task.FromResult<VoiceInputResult?>(null);
+
+    public Task PlayAsync(string contentType, string base64) => Task.CompletedTask;
+
+    public void Stop() { }
+}

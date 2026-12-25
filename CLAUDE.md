@@ -23,6 +23,8 @@ He talks in Syrian Arabic; UI text is Levantine Arabic, code and comments are En
   records each request file as handled (`claude.request.handled`), so a file runs once.
 - today.md may list «أوامر ما فهمها سِجِل» as `` `#3f9a2` raw text ``. Answer each with a request line `#3f9a2 <command Sijil parses>`
   (forms are listed right there in today.md). That runs it and clears it from the queue (`commands.resolved`).
+- 🎙 lines there are spoken commands: the text is the phone's transcript (Levantine speech recognition), so fix mishearings
+  (e.g. «مو عيد» = موعد) and answer with `#code <command>` like the others. A 🎙 with no text can't be answered: leave it.
 - When the parser misses a phrasing, also add it to `ReminderPhrasingTests`/`CommandParserTests` and teach `CommandParser`.
 
 ## Code style (match his NuGet packages: EasyRefreshToken, EasyDriveFilesManager)

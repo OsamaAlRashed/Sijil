@@ -5,4 +5,5 @@
     <string name="sijil_widget_hint">موعد، مهمة، فكرة…</string>
     <string name="sijil_widget_task">مهمة</string>
     <string name="sijil_widget_reminder">ذكّرني</string>
+    <string name="sijil_widget_voice">أمر صوتي</string>
 </resources>

@@ -8,6 +8,8 @@
 @inject IClaudeQueue ClaudeQueue
 @inject AppSettings Settings
 @inject AppLifecycle Lifecycle
+@inject IVoiceInput Voice
+@implements IDisposable
 
 <header class="page-header">
     <h1>شريط الأوامر</h1>
@@ -21,6 +23,12 @@
         <input id="cmd" class="grow" style="background: transparent; border: 0; outline: none; font-size: 15px"
                placeholder="موعد بكرا 5 مع أحمد بالمول" autocomplete="off" autofocus
                value="@_text" @oninput="OnInput" />
+        @if (Voice.IsSupported)
+        {
+            <button type="button" class="mic-btn" aria-label="أمر صوتي" disabled="@_listening" @onclick="ListenAsync">
+                @(_listening ? "…" : "🎙")
+            </button>
+        }
     </div>
 
     @if (_preview is { } p && _text.Length > 0)
@@ -102,7 +110,18 @@
                 var q = queued;
                 <div class="row" style="gap: 8px">
                     <span class="mono small" style="color: var(--purple)">#@q.Code</span>
-                    <span class="grow small">@q.Text</span>
+                    @if (q.Voice is { } voice)
+                    {
+                        <span class="grow small">🎙 @(q.Text.Length > 0 ? $"«{q.Text}»" : "(ما انكتب نصّو)")</span>
+                        @if (Voice.CanPlay)
+                        {
+                            <button type="button" class="link-btn small" aria-label="اسمع" @onclick="() => PlayAsync(q)">@(_playing == q.Id ? "■" : "▶")</button>
+                        }
+                    }
+                    else
+                    {
+                        <span class="grow small">@q.Text</span>
+                    }
                     <button type="button" class="link-btn small" aria-label="شيل" @onclick="() => DismissAsync(q)">شيل</button>
                 </div>
             }
@@ -171,6 +190,86 @@
         await Lifecycle.SyncNowAsync();
     }
 
+    private bool _listening;
+    private Guid? _playing;
+
+    /// <summary>
+    /// Speaks a command: the phone writes down what it heard and keeps the recording; both wait for Claude, who reads the
+    /// words (fixing what the phone misheard) and sends back the command, like any other queued one.
+    /// </summary>
+    private async Task ListenAsync()
+    {
+        _listening = true;
+        _message = null;
+
+        try
+        {
+            var heard = await Voice.ListenAsync();
+            if (heard is null)
+                return;
+
+            if (heard.Error is not null)
+            {
+                _message = heard.Error;
+                return;
+            }
+
+            if (!heard.HasAudio && string.IsNullOrWhiteSpace(heard.Transcript))
+            {
+                _message = "ما سمعت شي. جرّب كمان مرة.";
+                return;
+            }
+
+            var queued = heard.HasAudio
+                ? await ClaudeQueue.QueueVoiceAsync(heard.Transcript, heard.AudioType!, Convert.ToBase64String(heard.Audio!))
+                : await ClaudeQueue.QueueAsync(heard.Transcript);
+
+            if (queued.IsFailed)
+            {
+                _message = queued.Message;
+                return;
+            }
+
+            _message = string.IsNullOrWhiteSpace(heard.Transcript)
+                ? $"🎙 انحفظ التسجيل (#{queued.Value.Code})، بس الموبايل ما قدر يكتبه. فيك تسمعه من تحت."
+                : $"🎙 انحفظ (#{queued.Value.Code}): «{heard.Transcript}». Claude رح يفهمه ويضيفه.";
+            _waiting = await ClaudeQueue.GetPendingAsync();
+            await Lifecycle.SyncNowAsync();
+        }
+        finally
+        {
+            _listening = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task PlayAsync(QueuedCommand queued)
+    {
+        if (_playing == queued.Id)
+        {
+            Voice.Stop();
+            _playing = null;
+            return;
+        }
+
+        try
+        {
+            await Voice.PlayAsync(queued.Voice!.ContentType, queued.Voice.Data);
+            _playing = queued.Id;
+        }
+        catch (Exception)
+        {
+            _message = "ما قدرت شغّل التسجيل.";
+        }
+    }
+
+    public void Dispose() => Voice.Stop();
+
+    /// <summary>The widget's microphone: listen as soon as the page opens.</summary>
+    [SupplyParameterFromQuery(Name = "voice")] public string? VoiceRequested { get; set; }
+
+    private string? _appliedVoice;
+
     private async Task DismissAsync(QueuedCommand queued)
     {
         await ClaudeQueue.DismissAsync(queued.Id);
@@ -193,6 +292,13 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (VoiceRequested == "1" && _appliedVoice != VoiceRequested && Voice.IsSupported)
+        {
+            _appliedVoice = VoiceRequested;
+            await ListenAsync();
+            return;
+        }
+
         // Straight to typing: the widget opened this page to add something quickly.
         if (firstRender)
             await JS.InvokeVoidAsync("sijil.focusEnd", "cmd");

@@ -11,4 +11,13 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Prayer times for where you are (optional: a city can be picked instead). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Android 11+: to see the speech app that writes spoken commands. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 </manifest>

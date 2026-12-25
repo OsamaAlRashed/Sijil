@@ -16,6 +16,9 @@ public static class AppLinks
     public static string Command(string? prefix = null)
         => prefix is null ? "command" : $"command?prefix={Uri.EscapeDataString(prefix)}";
 
+    /// <summary>The command bar, listening straight away (the widget's microphone).</summary>
+    public static string Voice() => "command?voice=1";
+
     public static void Request(string route)
     {
         s_pending = route;

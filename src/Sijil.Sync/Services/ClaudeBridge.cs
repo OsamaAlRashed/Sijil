@@ -106,7 +106,14 @@ public sealed partial class ClaudeBridge(
         {
             md.AppendLine("## أوامر ما فهمها سِجِل (صحّحها وابعتها)");
             foreach (var q in waiting)
-                md.AppendLine($"- `#{q.Code}` {q.Text}");
+            {
+                if (!q.IsVoice)
+                    md.AppendLine($"- `#{q.Code}` {q.Text}");
+                else if (q.Text.Length > 0)
+                    md.AppendLine($"- `#{q.Code}` 🎙 (أمر صوتي، هاد يلي سمعو الموبايل وممكن يكون فيه غلط بالسمع) {q.Text}");
+                else
+                    md.AppendLine($"- `#{q.Code}` 🎙 (أمر صوتي ما انكتب نصّو، ما في شي تصححه: اتركه لأسامة يسمعه)");
+            }
             md.AppendLine()
               .AppendLine("لكل واحد: سطر بملف طلبات يبلّش بالرمز وبعدو الأمر بالشكل يلي سِجِل بيفهمو، مثلاً:")
               .AppendLine($"`#{waiting[0].Code} ذكرني بالدوا 3 مرات باليوم لمدة 10 أيام`")
