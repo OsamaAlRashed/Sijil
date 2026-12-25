@@ -31,7 +31,6 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnActivityResult(requestCode, resultCode, data);
         PlayServicesGoogleAuth.OnActivityResult(requestCode, resultCode, data);
-        AndroidVoiceInput.OnActivityResult(requestCode, resultCode, data);
     }
 
     /// <summary>A widget tap carries the page to open (the command bar). Taken once, so rotating doesn't reopen it.</summary>

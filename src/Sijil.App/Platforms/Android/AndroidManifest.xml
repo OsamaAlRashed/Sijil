@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Prayer times for where you are (optional: a city can be picked instead). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Spoken commands (the command bar's microphone). Asked for the first time it's used. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android 11+: to see the speech app that writes spoken commands. -->
     <queries>
         <intent>

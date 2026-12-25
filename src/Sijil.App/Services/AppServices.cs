@@ -137,18 +137,24 @@ public sealed record VoiceInputResult(string Transcript, string? AudioType, byte
 }
 
 /// <summary>
-/// Spoken commands. On Android: the phone's own speech screen (Google), which returns the words and the recording.
+/// Spoken commands, recognised inside the app (Android's speech recogniser) so the page shows the words as they come.
 /// Elsewhere it isn't offered (<see cref="IsSupported"/> is false).
 /// </summary>
 public interface IVoiceInput
 {
     bool IsSupported { get; }
 
-    /// <summary>Whether a recording can be played back here (AMR plays natively on Android, not in a web view).</summary>
+    /// <summary>Whether a recording can be played back here.</summary>
     bool CanPlay { get; }
 
-    /// <summary>Listens once. Null when the user backed out.</summary>
-    Task<VoiceInputResult?> ListenAsync();
+    /// <summary>Listens until the speaker stops or <see cref="Finish"/>. Null when cancelled.</summary>
+    Task<VoiceInputResult?> ListenAsync(IProgress<string>? partial = null);
+
+    /// <summary>"Done talking": stop listening and give what was heard.</summary>
+    void Finish();
+
+    /// <summary>Drop this one.</summary>
+    void Cancel();
 
     Task PlayAsync(string contentType, string base64);
 
@@ -161,7 +167,11 @@ internal sealed class NoVoiceInput : IVoiceInput
 
     public bool CanPlay => false;
 
-    public Task<VoiceInputResult?> ListenAsync() => Task.FromResult<VoiceInputResult?>(null);
+    public Task<VoiceInputResult?> ListenAsync(IProgress<string>? partial = null) => Task.FromResult<VoiceInputResult?>(null);
+
+    public void Finish() { }
+
+    public void Cancel() { }
 
     public Task PlayAsync(string contentType, string base64) => Task.CompletedTask;
 
