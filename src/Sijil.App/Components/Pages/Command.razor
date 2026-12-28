@@ -202,8 +202,15 @@
         (_text, _preview) = (string.Empty, null);
         _message = $"انحفظت (#{queued.Value.Code}). Claude رح يفهمها ويضيفها: Duet بجولتو الجاية، أو قلّو بأي محادثة «صحّح أوامر سِجِل».";
         _waiting = await ClaudeQueue.GetPendingAsync();
-        await Lifecycle.SyncNowAsync();
+        SyncInBackground();
     }
+
+    /// <summary>Uploading (with a recording, a big one) mustn't hold the page: it runs off the UI thread.</summary>
+    private void SyncInBackground() => _ = Task.Run(async () =>
+    {
+        try { await Lifecycle.SyncNowAsync(); }
+        catch (Exception) { /* the next sync picks it up */ }
+    });
 
     private bool _listening;
     private string _heard = "";
@@ -239,6 +246,10 @@
                 return;
             }
 
+            // Listening is over: close the card now, not after saving and syncing.
+            _listening = false;
+            StateHasChanged();
+
             var queued = heard.HasAudio
                 ? await ClaudeQueue.QueueVoiceAsync(heard.Transcript, heard.AudioType!, Convert.ToBase64String(heard.Audio!))
                 : await ClaudeQueue.QueueAsync(heard.Transcript);
@@ -253,7 +264,7 @@
                 ? $"🎙 انحفظ التسجيل (#{queued.Value.Code})، بس الموبايل ما قدر يكتبه. فيك تسمعه من تحت."
                 : $"🎙 انحفظ (#{queued.Value.Code}): «{heard.Transcript}». Claude رح يفهمه ويضيفه.";
             _waiting = await ClaudeQueue.GetPendingAsync();
-            await Lifecycle.SyncNowAsync();
+            SyncInBackground();
         }
         catch (Exception error)
         {

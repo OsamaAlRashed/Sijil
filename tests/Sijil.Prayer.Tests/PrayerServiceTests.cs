@@ -147,7 +147,26 @@ public class PrayerTimingTests
         var day = await sut.GetDayAsync(Date);
 
         Assert.False(day.Value![PrayerName.Fajr].IsOutOfTime);
-        Assert.Equal(PrayerTiming.InTime, day.Value[PrayerName.Fajr].Timing(TimeSpan.FromMinutes(20), FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+        Assert.Equal(PrayerTiming.Early, day.Value[PrayerName.Fajr].Timing(TimeSpan.FromMinutes(20), FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
+    }
+
+    [Theory]
+    [InlineData(6, 10, PrayerTiming.Early)]   // Fajr 05:36 → sunrise 06:56: middle 06:16
+    [InlineData(6, 20, PrayerTiming.InTime)]
+    [InlineData(6, 55, PrayerTiming.InTime)]
+    [InlineData(7, 0, PrayerTiming.OutOfTime)]
+    public async Task Timing_Should_SplitThePrayersTimeInHalf(int hour, int minute, PrayerTiming expected)
+    {
+        // Arrange
+        var (sut, _) = Create(7, 30);
+        var at = FakeDateTimeProvider.At(2026, 12, 19, hour, minute);
+
+        // Act
+        await sut.MarkAsPrayedAsync(PrayerName.Fajr, Date, at);
+        var fajr = (await sut.GetDayAsync(Date)).Value![PrayerName.Fajr];
+
+        // Assert
+        Assert.Equal(expected, fajr.Timing(TimeSpan.FromMinutes(20), FakeDateTimeProvider.At(2026, 12, 19, 7, 30)));
     }
 
     [Fact]

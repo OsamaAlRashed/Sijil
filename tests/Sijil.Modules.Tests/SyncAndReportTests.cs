@@ -154,7 +154,7 @@ public class ReportTests
     [Fact]
     public async Task GetDayAsync_ShouldScorePrayersAndWird()
     {
-        // Arrange: 4 prayers on time, Asr late, the full wird read.
+        // Arrange: 4 prayers on time, Asr late (second half of its time), the full wird read.
         var (services, clock) = ModuleHost.Create(FakeDateTimeProvider.At(2026, 12, 19, 5, 41));
         var prayers = services.GetRequiredService<IPrayerService>();
         var wird = services.GetRequiredService<IWirdService>();
@@ -165,7 +165,7 @@ public class ReportTests
 
         clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 12, 31);
         await prayers.MarkAsPrayedAsync(PrayerName.Dhuhr);
-        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 15, 41);
+        clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 17, 0);
         await prayers.MarkAsPrayedAsync(PrayerName.Asr);
         clock.Now = FakeDateTimeProvider.At(2026, 12, 19, 17, 43);
         await prayers.MarkAsPrayedAsync(PrayerName.Maghrib);

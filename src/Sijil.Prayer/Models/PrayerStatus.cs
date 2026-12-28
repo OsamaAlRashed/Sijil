@@ -18,6 +18,12 @@ public sealed record PrayerStatus(PrayerName Prayer, DateTimeOffset Adhan, DateT
     /// <summary>Not prayed, and its time has run out.</summary>
     public bool IsMissed(DateTimeOffset now) => !IsPrayed && End is { } end && now >= end;
 
+    /// <summary>
+    /// The middle of its time (from the adhan to when its time runs out). Prayed before it counts as early in its time
+    /// (أول الوقت), after it as late (متأخرة), even though it's still in its time.
+    /// </summary>
+    public DateTimeOffset? Midpoint => End is { } end ? Adhan + ((end - Adhan) / 2) : null;
+
     /// <summary>On time, late in its time, or after it, for the screens and reports.</summary>
     public PrayerTiming Timing(TimeSpan lateAfter, DateTimeOffset now)
         => PrayedAt is null ? (IsMissed(now) ? PrayerTiming.Missed : PrayerTiming.NotYet)
@@ -28,7 +34,12 @@ public sealed record PrayerStatus(PrayerName Prayer, DateTimeOffset Adhan, DateT
     /// <summary>How long after the adhan it was prayed.</summary>
     public TimeSpan? Delay => PrayedAt - Adhan;
 
-    public bool IsLate(TimeSpan threshold) => Delay > threshold;
+    /// <summary>
+    /// Prayed in the second half of its time (or after it). <paramref name="fallback"/> is used only when the end of its
+    /// time isn't known.
+    /// </summary>
+    public bool IsLate(TimeSpan fallback)
+        => PrayedAt is { } at && (Midpoint is { } middle ? at >= middle : at - Adhan > fallback);
 }
 
 /// <summary>
@@ -55,10 +66,10 @@ public enum PrayerTiming
     /// <summary>Its time hasn't run out and it isn't prayed yet.</summary>
     NotYet,
 
-    /// <summary>Early in its time (within the "late after" setting).</summary>
+    /// <summary>In the first half of its time.</summary>
     Early,
 
-    /// <summary>Within its time, but not early.</summary>
+    /// <summary>In the second half of its time: late, but still in its time.</summary>
     InTime,
 
     /// <summary>After its time ran out (قضاء).</summary>

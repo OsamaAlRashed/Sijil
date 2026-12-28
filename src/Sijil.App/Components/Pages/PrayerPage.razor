@@ -112,8 +112,8 @@
                 <span style="width: @Pct(t.OutOfTime, t.Total)%; background: var(--orange)"></span>
             </div>
             <div class="legend">
-                <span style="--c: var(--teal)">بأول الوقت @t.Early</span>
-                <span style="--c: var(--amber)">آخر الوقت @t.InTime</span>
+                <span style="--c: var(--teal)">بأول الوقت (النص الأول) @t.Early</span>
+                <span style="--c: var(--amber)">متأخرة (بالنص التاني) @t.InTime</span>
                 <span style="--c: var(--orange)">بعد الوقت @t.OutOfTime</span>
                 <span style="--c: var(--faint)">فاتت @t.Missed</span>
             </div>
@@ -275,7 +275,7 @@
     private static string Label(PrayerTiming timing) => timing switch
     {
         PrayerTiming.Early => "بأول الوقت",
-        PrayerTiming.InTime => "بالوقت",
+        PrayerTiming.InTime => "متأخرة",
         PrayerTiming.OutOfTime => "بعد الوقت",
         _ => "تمت",
     };
